@@ -9,10 +9,11 @@ the trusted decision core, **Python** for the reference pipeline, evaluation and
 tooling.
 
 > **Status: Phase 1 in progress.** The repository foundation, the protobuf
-> contract and the five-phase reference pipeline are in place, served through a
-> gRPC vision service on loopback. The access policy, the encrypted template
-> vault, the audit chain and the evaluation harness are the next milestones.
-> Nothing below is claimed to work until the roadmap marks it done.
+> contract, the five-phase reference pipeline (served through a gRPC vision
+> service on loopback) and the access policy engine are in place. The encrypted
+> template vault, the audit chain, the CLI and the evaluation harness are the
+> next milestones. Nothing below is claimed to work until the roadmap marks it
+> done.
 
 ## Why
 
@@ -95,6 +96,32 @@ detection; quality metrics and the liveness interface sit alongside.
 - OpenCV is pinned to 4.x on purpose: 5.0 moved the Haar cascade classifier out
   of the main package.
 
+## Access policy
+
+`vaultgate.policy.PolicyEngine.decide(request, gallery, lockouts)` is a pure,
+deterministic function: the clock is injected, there is no I/O, and the
+lockout state goes in and comes out as an immutable value. Requests pass an
+ordered list of gates, and the first one that fails denies with an explicit
+reason:
+
+1. valid level and station; not locked out for (station, claimed user);
+   level 3 requires a claimed identity;
+2. evidence present, from this station, captured within the allowed age;
+3. exactly one face, a usable embedding, the quality gate;
+4. liveness where the level requires it (levels 2 and 3 in
+   `config/policy.yaml`; the stub never establishes it, so they deny today);
+5. a calibrated operating point for this technique at this level;
+6. 1:1 verification against the claim, or 1:N identification with a minimum
+   top-1/top-2 margin;
+7. the matched user's clearance covers the requested level.
+
+Any exception becomes an `INTERNAL_ERROR` denial with the lockout state
+unchanged. Repeated credential failures lock (station, user) with exponential
+backoff. The configuration is refused at startup if a higher level would be
+more permissive than a lower one. Besides table tests, property-based tests
+(Hypothesis) check that access is never granted above the user's clearance,
+that any injected fault denies, and that decisions are deterministic.
+
 ## Repository layout
 
 ```
@@ -153,7 +180,7 @@ contract rules.
   - [x] Protobuf contract and code generation (Python, Rust), minimal gRPC vision service
   - [x] Python reference pipeline: five phases behind interfaces, validated YAML config,
         per-technique calibration, pinned models
-  - [ ] Access policy: three levels, 1:1 at level 3, margin, lockout, fail-closed
+  - [x] Access policy: three levels, 1:1 at level 3, margin, lockout, fail-closed
   - [ ] Encrypted template vault, audit chain, enrol and authenticate CLI
   - [ ] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
   - [ ] Threat model and architecture decision records
