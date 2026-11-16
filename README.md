@@ -8,11 +8,11 @@ control, built as a small polyglot system: **C++20** for vision, **Rust** for
 the trusted decision core, **Python** for the reference pipeline, evaluation and
 tooling.
 
-> **Status: Phase 1 in progress.** The repository foundation and the protobuf
-> contract are in place, with generated Python and Rust bindings and a minimal
-> gRPC vision service on loopback. The Python reference pipeline, the
-> evaluation harness and the design documents are the next milestones. Nothing
-> below is claimed to work until the roadmap marks it done.
+> **Status: Phase 1 in progress.** The repository foundation, the protobuf
+> contract and the five-phase reference pipeline are in place, served through a
+> gRPC vision service on loopback. The access policy, the encrypted template
+> vault, the audit chain and the evaluation harness are the next milestones.
+> Nothing below is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -64,6 +64,37 @@ separate module behind an interface: **acquisition → preprocessing →
 segmentation (face detection) → feature extraction → classification and
 interpretation**.
 
+## Reference pipeline
+
+| Phase | Module (`py/src/vaultgate/pipeline/`) | Interface | Implementations |
+| ----- | ------------------------------------- | --------- | --------------- |
+| 1. Acquisition | `acquisition.py` | `FrameSource` | webcam, image file, directory |
+| 2. Preprocessing | `preprocessing.py` | `Preprocessor`, `FaceAligner` | gamma, denoising, CLAHE; 5-point landmark alignment |
+| 3. Segmentation | `segmentation.py` | `Detector` | Haar cascade, YuNet |
+| 4. Features | `features.py` | `Embedder` | LBPH, Eigenfaces (PCA), SFace |
+| 5. Classification | `classification.py` | `Matcher`, `Score`, `Threshold` | cosine similarity, chi-square and Euclidean distances; 1:N ranking, 1:1 verification |
+
+Interpretation (turning scores into an access decision) belongs to the access
+policy. Alignment needs the landmarks found in phase 3, so it runs right after
+detection; quality metrics and the liveness interface sit alongside.
+
+- **Configuration, not code, picks the technique.** `config/pipeline.yaml`
+  (YuNet + SFace) and `config/pipeline.classic.yaml` (Haar + LBPH) are validated
+  strictly: unknown keys and out-of-range values are errors.
+- **Every score declares its direction.** Each metric says whether higher or
+  lower means more similar, thresholds only accept scores of their own metric,
+  and `config/thresholds.yaml` must state a direction that agrees with the
+  metric. Thresholds are calibrated per technique (model and detector), with
+  their status (`calibrated`, `provisional`, `uncalibrated`) and source.
+- **Exactly one face or no embedding.** Zero or several faces produce evidence
+  with the face count and nothing to match.
+- **Pinned models.** YuNet and SFace weights are downloaded by
+  `uv run tasks.py fetch-models`, verified against SHA-256 pins in
+  `config/models.yaml`, and verified again on every load. See
+  [`docs/licenses.md`](docs/licenses.md).
+- OpenCV is pinned to 4.x on purpose: 5.0 moved the Haar cascade classifier out
+  of the main package.
+
 ## Repository layout
 
 ```
@@ -89,7 +120,7 @@ Prerequisites:
   Build Tools copies of CMake and vcpkg are detected automatically.
 
 ```bash
-uv run tasks.py setup    # install the locked Python environment, bindings and git hooks
+uv run tasks.py setup    # locked Python env, bindings, pinned models (~39 MB), git hooks
 uv run tasks.py test     # Python, Rust and C++ tests (missing toolchains are skipped)
 uv run tasks.py lint     # every pre-commit hook on all files, plus cargo clippy
 uv run tasks.py ci       # lint + tests, with missing toolchains treated as errors
@@ -99,11 +130,13 @@ uv run tasks.py proto    # regenerate the Python bindings after editing proto/
 ### Vision service (v0)
 
 The Python vision service implements the `VisionService` gRPC contract and
-listens on loopback only. Until the reference pipeline lands, its only source
-is `synthetic`: deterministic fake evidence for wiring and tests, tagged with a
-model id that has no thresholds, so it can never grant access.
+listens on loopback only. The `pipeline` source runs the reference pipeline on
+the configured camera or images; `synthetic` returns deterministic fake
+evidence for wiring and tests, tagged with a model id that has no thresholds,
+so it can never grant access.
 
 ```bash
+uv run python -m vaultgate.vision_service --source pipeline --config config/pipeline.yaml
 uv run python -m vaultgate.vision_service --source synthetic --port 50051
 ```
 
@@ -118,7 +151,10 @@ contract rules.
 - **Phase 1: foundation and reference pipeline**
   - [x] Repository foundation: tooling, hooks, CI, Rust and C++ scaffolds
   - [x] Protobuf contract and code generation (Python, Rust), minimal gRPC vision service
-  - [ ] Python reference pipeline: five phases, policy engine, encrypted store, audit chain, CLI
+  - [x] Python reference pipeline: five phases behind interfaces, validated YAML config,
+        per-technique calibration, pinned models
+  - [ ] Access policy: three levels, 1:1 at level 3, margin, lockout, fail-closed
+  - [ ] Encrypted template vault, audit chain, enrol and authenticate CLI
   - [ ] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
   - [ ] Threat model and architecture decision records
 - **Phase 2:** Rust decision core, validated against the Python reference
