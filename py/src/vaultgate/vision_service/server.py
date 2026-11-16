@@ -1,7 +1,6 @@
 """The gRPC server side of VisionService."""
 
 import logging
-import re
 import uuid
 from concurrent import futures
 from types import TracebackType
@@ -11,6 +10,7 @@ import grpc
 
 import vaultgate
 from vaultgate.errors import EvidenceUnavailableError
+from vaultgate.identifiers import STATION_ID_RE
 from vaultgate.v1 import evidence_pb2, vision_service_pb2, vision_service_pb2_grpc
 from vaultgate.vision_service.addressing import endpoint, require_loopback
 from vaultgate.vision_service.errors import ServiceStartError
@@ -19,7 +19,6 @@ from vaultgate.vision_service.source import EvidenceSource
 CONTRACT_VERSION = evidence_pb2.DESCRIPTOR.package
 MIN_NONCE_BYTES = 16
 MAX_NONCE_BYTES = 64
-STATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 log = logging.getLogger(__name__)
 
