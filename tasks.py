@@ -4,6 +4,7 @@ Run from the repository root:
 
     uv run tasks.py setup          install the Python environment and the git hooks
     uv run tasks.py proto          regenerate the Python bindings of the protobuf contract
+    uv run tasks.py fetch-models   download and verify the pinned model weights
     uv run tasks.py lint           every pre-commit hook on all files, plus cargo clippy
     uv run tasks.py fmt            apply all formatters
     uv run tasks.py test           Python, Rust and C++ tests
@@ -135,6 +136,12 @@ def generate_proto() -> None:
     run(uv_run("python", "scripts/gen_proto.py"))
 
 
+def fetch_models() -> None:
+    """Download the pinned model weights (skips files that are already valid)."""
+    log("fetching pinned model weights into data/models")
+    run(uv_run("python", "scripts/fetch_models.py"))
+
+
 def install_git_hooks() -> None:
     git_dir = capture(["git", "rev-parse", "--git-common-dir"])
     if git_dir is None:
@@ -209,6 +216,7 @@ def task_setup(_: argparse.Namespace) -> list[str]:
     log("installing the locked Python environment")
     run(["uv", "sync", "--locked"])
     generate_proto()
+    fetch_models()
     log("installing git hooks")
     install_git_hooks()
     log("optional toolchains")
@@ -235,6 +243,11 @@ def task_lint(args: argparse.Namespace) -> list[str]:
 
 def task_proto(_: argparse.Namespace) -> list[str]:
     generate_proto()
+    return []
+
+
+def task_fetch_models(_: argparse.Namespace) -> list[str]:
+    fetch_models()
     return []
 
 
@@ -295,6 +308,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("setup", task_setup, "install the Python environment and git hooks")
     add("proto", task_proto, "regenerate the Python bindings of the protobuf contract")
+    add("fetch-models", task_fetch_models, "download and verify the pinned model weights")
     add("fmt", task_fmt, "apply all formatters")
     for sub in (
         add("lint", task_lint, "run every pre-commit hook on all files, plus cargo clippy"),
