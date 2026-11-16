@@ -1,0 +1,119 @@
+# VaultGate
+
+[![ci](https://github.com/kenzosameshima/vaultgate/actions/workflows/ci.yml/badge.svg)](https://github.com/kenzosameshima/vaultgate/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+Real-time face identification and authentication with three-level access
+control, built as a small polyglot system: **C++20** for vision, **Rust** for
+the trusted decision core, **Python** for the reference pipeline, evaluation and
+tooling.
+
+> **Status: Phase 1 in progress.** The repository foundation (tooling, hooks,
+> CI and the Rust and C++ scaffolds) is in place. The protobuf contract, the
+> Python reference pipeline, the evaluation harness and the design documents
+> are the next milestones. Nothing below is claimed to work until the roadmap
+> marks it done.
+
+## Why
+
+The scenario: a maximum-security vault at the Ministry of the Environment holds
+records on toxins that could cause a global catastrophe if they leaked. Access
+is split into three levels:
+
+| Level | Who                                   | Matching mode                          |
+| ----- | ------------------------------------- | -------------------------------------- |
+| 1     | Staff with general clearance          | identification (1:N)                   |
+| 2     | Directors of specific divisions       | identification (1:N), stricter threshold |
+| 3     | The Minister only                     | verification (1:1) against a claimed ID |
+
+The project started as a university assignment on image processing and
+computer vision, and is rebuilt here to production-grade engineering
+standards: explicit trust boundaries, fail-closed behaviour, tamper-evident
+auditing and an honest quantitative evaluation.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    cam[Camera] --> vision["Vision service (C++20)<br/>acquire, preprocess, detect,<br/>embed, liveness"]
+    vision -- "VisionEvidence (protobuf)" --> core["Decision core (Rust)<br/>policy per level, thresholds,<br/>lockout, encrypted vault, audit chain"]
+    core --> door["Door actuator (simulated)"]
+    core --> py["Python<br/>admin API, evaluation, reports"]
+```
+
+Design principles:
+
+1. **Perception is untrusted evidence; decisions live in a small trusted core.**
+   The vision service only reports an embedding, a liveness score and quality
+   metrics. The core decides.
+2. **Fail closed.** Any error, timeout, missing camera, inconclusive liveness or
+   unavailable database denies access and writes an audit record.
+3. **Level 3 is 1:1 verification.** The user claims an identity and the system
+   only checks that one template; false accepts in 1:N grow with the gallery.
+4. **Per-level thresholds, versioned as configuration**, favouring a low false
+   accept rate over convenience at higher levels.
+5. **Biometric data is sensitive (LGPD).** Only embeddings are stored,
+   encrypted at rest. No face images are stored or committed.
+6. **Tamper-evident audit.** Every authentication event is hash-chained and
+   verifiable with a dedicated tool.
+7. **One contract between components.** Separate processes talk protobuf over
+   loopback TCP (gRPC); no FFI as the primary mechanism.
+
+The image-processing pipeline follows the five classic phases, each one a
+separate module behind an interface: **acquisition → preprocessing →
+segmentation (face detection) → feature extraction → classification and
+interpretation**.
+
+## Repository layout
+
+```
+proto/     protobuf contract, the single source of truth
+vision/    C++20 vision service (CMake + vcpkg + GoogleTest)
+core/      Rust decision core (cargo workspace)
+py/        Python reference pipeline, evaluation, admin tooling, tests
+scripts/   cross-platform repository utilities
+docs/      threat model, ADRs, licenses, metrics
+data/      local only, ignored by git: models, datasets, databases, keys
+tasks.py   task runner (no make, no bash)
+```
+
+## Getting started
+
+Prerequisites:
+
+- [uv](https://docs.astral.sh/uv/) (it installs the pinned Python 3.13 itself)
+- Optional, for the Rust core: [rustup](https://rustup.rs/); the toolchain is
+  pinned in `rust-toolchain.toml`
+- Optional, for the C++ vision service: CMake 3.25+, a C++20 compiler and
+  [vcpkg](https://vcpkg.io/) (`VCPKG_ROOT`). On Windows, the Visual Studio
+  Build Tools copies of CMake and vcpkg are detected automatically.
+
+```bash
+uv run tasks.py setup    # install the locked Python environment and git hooks
+uv run tasks.py test     # Python, Rust and C++ tests (missing toolchains are skipped)
+uv run tasks.py lint     # every pre-commit hook on all files, plus cargo clippy
+uv run tasks.py ci       # lint + tests, with missing toolchains treated as errors
+```
+
+## Roadmap
+
+- **Phase 1: foundation and reference pipeline**
+  - [x] Repository foundation: tooling, hooks, CI, Rust and C++ scaffolds
+  - [ ] Protobuf contract and code generation (Python, Rust), minimal gRPC vision service
+  - [ ] Python reference pipeline: five phases, policy engine, encrypted store, audit chain, CLI
+  - [ ] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
+  - [ ] Threat model and architecture decision records
+- **Phase 2:** Rust decision core, validated against the Python reference
+- **Phase 3:** C++ vision service replacing the Python v0, with differential tests
+- **Phase 4:** real liveness detection, admin panel, PDF/CSV reports
+- **Phase 5:** hardening, end-to-end latency benchmarks, failure behaviour, v1.0
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, commit conventions,
+quality gates and privacy rules.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party
+models and datasets are downloaded on demand and keep their own licenses.
