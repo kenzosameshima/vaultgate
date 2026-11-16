@@ -1,0 +1,33 @@
+# Per-technique calibration, read by the access policy.
+#
+# A technique is an embedding model measured with a given detector. Each one
+# declares its metric and the metric's direction (checked on load), and lists
+# named operating points that the policy maps to access levels.
+#
+# Status:
+#   calibrated    measured by this project's evaluation harness (FAR reported)
+#   provisional   external reference value, not measured here yet
+#   uncalibrated  no usable threshold: the technique cannot grant access
+#
+# Bump `version` on every change; decisions record it.
+schema_version: 1
+version: "2026.11-provisional.1"
+techniques:
+  - model_id: sface_2021dec
+    detector_id: yunet_2023mar
+    metric: cosine_similarity
+    direction: higher_is_more_similar
+    status: provisional
+    source: >-
+      Cosine threshold 0.363 published with OpenCV's SFace face recognition
+      sample (chosen on LFW). Not yet measured by this project's harness.
+    operating_points:
+      reference:
+        threshold: 0.363
+
+  - model_id: lbph_r1_n8_g8x8_s96
+    detector_id: haar_frontalface_default
+    metric: chi_square_distance
+    direction: lower_is_more_similar
+    status: uncalibrated
+    source: Awaiting the evaluation harness.
