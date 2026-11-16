@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "vaultgate-vision",
+  "version": "0.1.0",
+  "description": "VaultGate vision service",
+  "license": "Apache-2.0",
+  "dependencies": [
+    "gtest"
+  ]
+}
