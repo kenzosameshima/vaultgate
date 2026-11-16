@@ -11,11 +11,15 @@ vaultgate = { workspace = true }
 [dependency-groups]
 dev = [
     "vaultgate",
+    "grpcio-tools>=1.85.1",
     "mypy>=2.4.1",
+    "mypy-protobuf>=5.1.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.5",
+    "types-grpcio>=1.85.0.20261028",
+    "types-protobuf>=7.35.1.20260906",
 ]
 
 # ---------------------------------------------------------------------------
@@ -25,6 +29,9 @@ dev = [
 line-length = 100
 target-version = "py313"
 src = ["py/src", "py/tests", "scripts"]
+# Generated protobuf bindings (see proto/README.md).
+extend-exclude = ["py/src/vaultgate/v1"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = [
@@ -55,7 +62,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "PLR2004", "ARG001"]
+# Tests: asserts, literal values, fakes that ignore arguments, subprocesses of
+# the current interpreter.
+"**/tests/**" = ["S101", "PLR2004", "ARG001", "ARG002", "S603"]
 # Repository tooling runs fixed developer commands by design.
 "tasks.py" = ["S603", "S607"]
 "scripts/**" = ["S603", "S607"]
@@ -73,6 +82,13 @@ warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 mypy_path = ["py/src", "scripts"]
 files = ["py/src", "py/tests", "scripts", "tasks.py"]
+# Generated bindings are type-checked through their .pyi stubs.
+exclude = ['^py/src/vaultgate/v1/.*_pb2(_grpc)?\.py$']
+
+[[tool.mypy.overrides]]
+# The protobuf compiler wrapper ships without type information.
+module = ["grpc_tools", "grpc_tools.*"]
+ignore_missing_imports = true
 
 # ---------------------------------------------------------------------------
 # pytest
@@ -88,6 +104,7 @@ filterwarnings = ["error"]
 [tool.coverage.run]
 source = ["vaultgate"]
 branch = true
+omit = ["*/vaultgate/v1/*"]
 
 [tool.coverage.report]
 show_missing = true

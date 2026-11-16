@@ -53,6 +53,8 @@ coverage.xml
 htmlcov/
 dist/
 *.egg-info/
+# Generated from proto/ by `uv run tasks.py proto`.
+/py/src/vaultgate/v1/
 
 # ---------------------------------------------------------------------------
 # Rust

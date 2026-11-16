@@ -3,6 +3,7 @@
 Run from the repository root:
 
     uv run tasks.py setup          install the Python environment and the git hooks
+    uv run tasks.py proto          regenerate the Python bindings of the protobuf contract
     uv run tasks.py lint           every pre-commit hook on all files, plus cargo clippy
     uv run tasks.py fmt            apply all formatters
     uv run tasks.py test           Python, Rust and C++ tests
@@ -128,6 +129,12 @@ def missing_toolchain(component: str, missing: list[str], *, strict: bool) -> st
 # --- building blocks ------------------------------------------------------------
 
 
+def generate_proto() -> None:
+    """Regenerate the Python bindings; cheap, so every Python task runs it first."""
+    log("generating Python bindings from proto/")
+    run(uv_run("python", "scripts/gen_proto.py"))
+
+
 def install_git_hooks() -> None:
     git_dir = capture(["git", "rev-parse", "--git-common-dir"])
     if git_dir is None:
@@ -201,6 +208,7 @@ def build_vision(*, strict: bool, run_tests: bool) -> str | None:
 def task_setup(_: argparse.Namespace) -> list[str]:
     log("installing the locked Python environment")
     run(["uv", "sync", "--locked"])
+    generate_proto()
     log("installing git hooks")
     install_git_hooks()
     log("optional toolchains")
@@ -216,12 +224,18 @@ def task_lint(args: argparse.Namespace) -> list[str]:
         skipped.append(missing_toolchain("cargo-fmt hook", ["cargo"], strict=strict))
         skip_hooks.append("cargo-fmt")
     env = {"SKIP": ",".join(skip_hooks)} if skip_hooks else None
+    generate_proto()
     log("pre-commit hooks on all files")
     run(uv_run("pre-commit", "run", "--all-files", "--show-diff-on-failure"), env=env)
     log("cargo clippy")
     clippy = ["clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]
     note = cargo(*clippy, strict=strict)
     return [*skipped, *([note] if note else [])]
+
+
+def task_proto(_: argparse.Namespace) -> list[str]:
+    generate_proto()
+    return []
 
 
 def task_fmt(_: argparse.Namespace) -> list[str]:
@@ -237,6 +251,7 @@ def task_test(args: argparse.Namespace) -> list[str]:
     selected: list[str] = args.only or ["py", "rust", "cpp"]
     notes: list[str | None] = []
     if "py" in selected:
+        generate_proto()
         log("Python tests")
         coverage = ["--cov", "--cov-report=term", "--cov-report=xml"] if args.coverage else []
         run(uv_run("pytest", *coverage))
@@ -279,6 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
         return sub
 
     add("setup", task_setup, "install the Python environment and git hooks")
+    add("proto", task_proto, "regenerate the Python bindings of the protobuf contract")
     add("fmt", task_fmt, "apply all formatters")
     for sub in (
         add("lint", task_lint, "run every pre-commit hook on all files, plus cargo clippy"),

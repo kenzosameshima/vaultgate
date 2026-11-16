@@ -13,7 +13,10 @@ classifiers = [
     "Topic :: Security",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "grpcio>=1.85.1",
+    "protobuf>=7.36.2",
+]
 
 [project.urls]
 Repository = "https://github.com/kenzosameshima/vaultgate"
