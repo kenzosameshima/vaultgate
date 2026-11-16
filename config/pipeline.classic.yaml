@@ -1,0 +1,33 @@
+# Classic baseline: Haar cascade detection, LBPH texture histograms.
+schema_version: 1
+
+acquisition:
+  kind: webcam
+  index: 0
+  backend: auto
+
+preprocessing:
+  frame:
+    - kind: denoise
+      method: bilateral
+      strength: 5
+  face:
+    # Local contrast equalization makes LBP codes less sensitive to lighting.
+    - kind: clahe
+      clip_limit: 2.0
+      tile_grid: 8
+
+detector:
+  kind: haar
+  scale_factor: 1.1
+  min_neighbors: 5
+  min_face_px: 60
+
+alignment:
+  output_size: 112
+  margin: 0.2
+
+embedder:
+  kind: lbph
+  grid: 8
+  input_size: 96

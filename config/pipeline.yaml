@@ -1,0 +1,26 @@
+# Modern profile: YuNet detection with landmark alignment, SFace embeddings.
+schema_version: 1
+
+acquisition:
+  kind: webcam
+  index: 0
+  backend: auto
+
+preprocessing:
+  # Both models are trained on natural images; no photometric steps by default.
+  frame: []
+  face: []
+
+detector:
+  kind: yunet
+  model: yunet_2023mar
+  score_threshold: 0.8
+  nms_threshold: 0.3
+  top_k: 50
+
+alignment:
+  output_size: 112
+
+embedder:
+  kind: sface
+  model: sface_2021dec
