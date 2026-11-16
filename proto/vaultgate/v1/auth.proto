@@ -1,0 +1,86 @@
+// Input and output of the access policy.
+//
+// AuthRequest and AuthDecision are also the test-vector format shared by the
+// Python reference policy and the Rust decision core: the same request must
+// produce the same decision in both.
+syntax = "proto3";
+
+package vaultgate.v1;
+
+import "google/protobuf/timestamp.proto";
+import "vaultgate/v1/evidence.proto";
+
+// Clearance levels of the vault.
+enum AccessLevel {
+  // Never grants access.
+  ACCESS_LEVEL_UNSPECIFIED = 0;
+  // Level 1: general clearance; identification (1:N).
+  ACCESS_LEVEL_GENERAL = 1;
+  // Level 2: directors of specific divisions; identification (1:N).
+  ACCESS_LEVEL_DIRECTOR = 2;
+  // Level 3: the minister only; verification (1:1) against a claimed identity.
+  ACCESS_LEVEL_MINISTER = 3;
+}
+
+// Why access was granted or denied. Every value other than GRANTED is a denial.
+enum DecisionReason {
+  // Never valid; consumers must treat it as a denial.
+  DECISION_REASON_UNSPECIFIED = 0;
+  DECISION_REASON_GRANTED = 1;
+  // No face in the frame.
+  DECISION_REASON_NO_FACE = 2;
+  // More than one face in the frame.
+  DECISION_REASON_MULTIPLE_FACES = 3;
+  // The face region failed the quality checks (dark, blurred, small, posed).
+  DECISION_REASON_LOW_QUALITY = 4;
+  // Liveness was not established for a level that requires it.
+  DECISION_REASON_LIVENESS_FAILED = 5;
+  // No enrolled identity matched above the threshold. Also used when a claimed
+  // identity does not exist, so that claims cannot be used to enumerate users.
+  DECISION_REASON_NO_MATCH = 6;
+  // The matched identity's clearance is below the requested level.
+  DECISION_REASON_LEVEL_DENIED = 7;
+  // Too many recent failures for this station (and claimed identity).
+  DECISION_REASON_LOCKED_OUT = 8;
+  // Level 3 was requested without a claimed identity.
+  DECISION_REASON_CLAIM_REQUIRED = 9;
+  // The evidence does not belong to this request: nonce, station or capture
+  // time do not match.
+  DECISION_REASON_STALE_EVIDENCE = 10;
+  // The camera or the vision service failed or did not answer in time.
+  DECISION_REASON_VISION_UNAVAILABLE = 11;
+  // Any other failure inside the decision path.
+  DECISION_REASON_INTERNAL_ERROR = 12;
+}
+
+// One authentication attempt, as evaluated by the policy.
+message AuthRequest {
+  string request_id = 1;
+  // Station (door terminal) where the attempt happens.
+  string station_id = 2;
+  AccessLevel requested_level = 3;
+  // Identity the subject claims (badge or ID). Optional for levels 1 and 2;
+  // mandatory for level 3, which verifies against this identity only.
+  optional string claimed_user_id = 4;
+  VisionEvidence evidence = 5;
+}
+
+// Result of the policy. A default-constructed AuthDecision is a denial.
+message AuthDecision {
+  bool granted = 1;
+  DecisionReason reason = 2;
+  // Identity the evidence matched; empty when nothing matched.
+  string matched_user_id = 3;
+  // Clearance of the matched identity, which may differ from the requested level.
+  AccessLevel effective_level = 4;
+  // Similarity of the best match and the threshold it was compared with.
+  float score = 5;
+  float threshold = 6;
+  // Identifier of the audit record written for this decision.
+  string audit_id = 7;
+  google.protobuf.Timestamp decided_at = 8;
+  // Version of the policy and threshold configuration that was applied.
+  string policy_version = 9;
+  // Copied from the AuthRequest.
+  string request_id = 10;
+}
