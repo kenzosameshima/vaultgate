@@ -10,9 +10,10 @@ from typing import Self
 import grpc
 
 import vaultgate
+from vaultgate.errors import EvidenceUnavailableError
 from vaultgate.v1 import evidence_pb2, vision_service_pb2, vision_service_pb2_grpc
 from vaultgate.vision_service.addressing import endpoint, require_loopback
-from vaultgate.vision_service.errors import AcquisitionError, ServiceStartError
+from vaultgate.vision_service.errors import ServiceStartError
 from vaultgate.vision_service.source import EvidenceSource
 
 CONTRACT_VERSION = evidence_pb2.DESCRIPTOR.package
@@ -46,8 +47,8 @@ class VisionServicer(vision_service_pb2_grpc.VisionServiceServicer):
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, problem)
         try:
             evidence = self._source.acquire(request.station_id)
-        except AcquisitionError as exc:
-            log.warning("acquisition failed", extra={"station_id": request.station_id})
+        except EvidenceUnavailableError as exc:
+            log.warning("evidence unavailable: %s", exc, extra={"station_id": request.station_id})
             context.abort(grpc.StatusCode.UNAVAILABLE, str(exc))
         except Exception:
             # Report the failure, but never send internal details to the caller.
@@ -55,8 +56,10 @@ class VisionServicer(vision_service_pb2_grpc.VisionServiceServicer):
             context.abort(grpc.StatusCode.INTERNAL, "internal error in the vision service")
         evidence.challenge_nonce = request.challenge_nonce
         evidence.station_id = request.station_id
-        evidence.frame_id = uuid.uuid4().hex
-        evidence.captured_at.GetCurrentTime()
+        if not evidence.frame_id:
+            evidence.frame_id = uuid.uuid4().hex
+        if not evidence.HasField("captured_at"):
+            evidence.captured_at.GetCurrentTime()
         return vision_service_pb2.AcquireResponse(evidence=evidence)
 
     def GetInfo(  # noqa: N802 - name fixed by the generated gRPC base class

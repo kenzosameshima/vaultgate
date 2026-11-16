@@ -19,9 +19,10 @@ class SourceInfo:
 class EvidenceSource(Protocol):
     """Acquires a frame on a station and measures it.
 
-    Implementations raise ``AcquisitionError`` when the camera or a model cannot
-    be used. They do not set the nonce, station or frame metadata: the service
-    stamps those from the request.
+    Implementations raise ``EvidenceUnavailableError`` (``AcquisitionError`` for
+    the camera, ``ModelUnavailableError`` for a model) when they cannot produce
+    evidence. They never set the nonce or station: the service stamps those from
+    the request, and fills in the frame id and capture time if left empty.
     """
 
     def describe(self) -> SourceInfo: ...
