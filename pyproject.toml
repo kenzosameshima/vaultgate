@@ -20,6 +20,7 @@ dev = [
     "ruff>=0.17.5",
     "types-grpcio>=1.85.0.20261028",
     "types-protobuf>=7.35.1.20260906",
+    "types-pyyaml>=6.0.12.20261113",
 ]
 
 # ---------------------------------------------------------------------------
@@ -64,7 +65,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Tests: asserts, literal values, fakes that ignore arguments, subprocesses of
 # the current interpreter.
-"**/tests/**" = ["S101", "PLR2004", "ARG001", "ARG002", "S603"]
+"**/tests/**" = ["S101", "PLR2004", "ARG001", "ARG002", "ARG005", "S603"]
 # Repository tooling runs fixed developer commands by design.
 "tasks.py" = ["S603", "S607"]
 "scripts/**" = ["S603", "S607"]
@@ -100,6 +101,9 @@ pythonpath = ["scripts"]
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
 filterwarnings = ["error"]
+markers = [
+    "models: needs the pinned model weights in data/models (uv run tasks.py fetch-models)",
+]
 
 [tool.coverage.run]
 source = ["vaultgate"]
