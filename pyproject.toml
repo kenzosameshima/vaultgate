@@ -1,0 +1,94 @@
+# Workspace root. The Python package lives in `py/`; this file holds the shared
+# development tooling and its configuration so that `uv sync` at the repository
+# root installs everything needed to lint, type-check and test.
+
+[tool.uv.workspace]
+members = ["py"]
+
+[tool.uv.sources]
+vaultgate = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "vaultgate",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.5",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff: lint + format
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["py/src", "py/tests", "scripts"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade
+    "B",        # bugbear
+    "BLE",      # no blind `except Exception`
+    "S",        # bandit
+    "A",        # shadowed builtins
+    "C4",       # comprehensions
+    "SIM",      # simplifications
+    "RET",      # return statements
+    "ARG",      # unused arguments
+    "PTH",      # pathlib over os.path
+    "PT",       # pytest style
+    "TRY",      # exception handling
+    "G",        # logging format
+    "LOG",      # logging misuse
+    "PL",       # pylint
+    "RUF",      # ruff-specific
+]
+ignore = [
+    "TRY003",   # long messages in exception constructors are fine
+    "PLR0913",  # many arguments are acceptable in explicit constructors
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "PLR2004", "ARG001"]
+# Repository tooling runs fixed developer commands by design.
+"tasks.py" = ["S603", "S607"]
+"scripts/**" = ["S603", "S607"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------------------
+# mypy: strict everywhere
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+mypy_path = ["py/src", "scripts"]
+files = ["py/src", "py/tests", "scripts", "tasks.py"]
+
+# ---------------------------------------------------------------------------
+# pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["py/tests", "scripts/tests"]
+pythonpath = ["scripts"]
+addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["vaultgate"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
