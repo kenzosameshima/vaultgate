@@ -1,0 +1,8 @@
+VaultGate
+Copyright 2026 Kenzo Sameshima
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party model weights and datasets are not distributed with this
+repository. They are downloaded on demand by the project's scripts and remain
+under their own licenses; see docs/licenses.md for the list and their terms.
