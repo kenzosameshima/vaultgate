@@ -10,12 +10,19 @@ import os
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from vaultgate.errors import ModelUnavailableError
 from vaultgate.model_store import ModelStore, load_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_MODELS = ("yunet_2023mar", "sface_2021dec")
+
+# Property tests: no per-example deadline (CI machines vary); in CI, more
+# examples and a fixed seed so a failure reproduces exactly.
+settings.register_profile("local", deadline=None, max_examples=200)
+settings.register_profile("ci", deadline=None, max_examples=500, derandomize=True)
+settings.load_profile("ci" if os.environ.get("CI") else "local")
 
 
 @pytest.fixture(scope="session")
