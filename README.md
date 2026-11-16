@@ -8,11 +8,11 @@ control, built as a small polyglot system: **C++20** for vision, **Rust** for
 the trusted decision core, **Python** for the reference pipeline, evaluation and
 tooling.
 
-> **Status: Phase 1 in progress.** The repository foundation (tooling, hooks,
-> CI and the Rust and C++ scaffolds) is in place. The protobuf contract, the
-> Python reference pipeline, the evaluation harness and the design documents
-> are the next milestones. Nothing below is claimed to work until the roadmap
-> marks it done.
+> **Status: Phase 1 in progress.** The repository foundation and the protobuf
+> contract are in place, with generated Python and Rust bindings and a minimal
+> gRPC vision service on loopback. The Python reference pipeline, the
+> evaluation harness and the design documents are the next milestones. Nothing
+> below is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -89,17 +89,35 @@ Prerequisites:
   Build Tools copies of CMake and vcpkg are detected automatically.
 
 ```bash
-uv run tasks.py setup    # install the locked Python environment and git hooks
+uv run tasks.py setup    # install the locked Python environment, bindings and git hooks
 uv run tasks.py test     # Python, Rust and C++ tests (missing toolchains are skipped)
 uv run tasks.py lint     # every pre-commit hook on all files, plus cargo clippy
 uv run tasks.py ci       # lint + tests, with missing toolchains treated as errors
+uv run tasks.py proto    # regenerate the Python bindings after editing proto/
 ```
+
+### Vision service (v0)
+
+The Python vision service implements the `VisionService` gRPC contract and
+listens on loopback only. Until the reference pipeline lands, its only source
+is `synthetic`: deterministic fake evidence for wiring and tests, tagged with a
+model id that has no thresholds, so it can never grant access.
+
+```bash
+uv run python -m vaultgate.vision_service --source synthetic --port 50051
+```
+
+The client (`vaultgate.vision_service.VisionClient`) sends a fresh 32-byte
+nonce with every request, enforces a deadline, rejects evidence that does not
+echo its nonce and station, and turns every failure into a typed error that
+the policy maps to a denial. See [`proto/README.md`](proto/README.md) for the
+contract rules.
 
 ## Roadmap
 
 - **Phase 1: foundation and reference pipeline**
   - [x] Repository foundation: tooling, hooks, CI, Rust and C++ scaffolds
-  - [ ] Protobuf contract and code generation (Python, Rust), minimal gRPC vision service
+  - [x] Protobuf contract and code generation (Python, Rust), minimal gRPC vision service
   - [ ] Python reference pipeline: five phases, policy engine, encrypted store, audit chain, CLI
   - [ ] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
   - [ ] Threat model and architecture decision records
