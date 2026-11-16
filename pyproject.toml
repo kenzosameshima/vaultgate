@@ -12,6 +12,7 @@ vaultgate = { workspace = true }
 dev = [
     "vaultgate",
     "grpcio-tools>=1.85.1",
+    "hypothesis>=6.170.15",
     "mypy>=2.4.1",
     "mypy-protobuf>=5.1.0",
     "pre-commit>=4.7.0",
@@ -81,7 +82,7 @@ python_version = "3.13"
 strict = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
-mypy_path = ["py/src", "scripts"]
+mypy_path = ["py/src", "scripts", "py/tests"]
 files = ["py/src", "py/tests", "scripts", "tasks.py"]
 # Generated bindings are type-checked through their .pyi stubs.
 exclude = ['^py/src/vaultgate/v1/.*_pb2(_grpc)?\.py$']
@@ -97,7 +98,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["py/tests", "scripts/tests"]
-pythonpath = ["scripts"]
+# scripts/ for the repository tooling tests; py/tests for shared test builders.
+pythonpath = ["scripts", "py/tests"]
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
 filterwarnings = ["error"]
