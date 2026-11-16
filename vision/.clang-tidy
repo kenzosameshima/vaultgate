@@ -1,4 +1,6 @@
 ---
+# `#pragma once` is kept on purpose: every supported compiler (MSVC, GCC,
+# Clang) implements it, and it avoids hand-maintained include-guard names.
 Checks: >
   -*,
   bugprone-*,
@@ -11,6 +13,7 @@ Checks: >
   performance-*,
   portability-*,
   readability-*,
+  -portability-avoid-pragma-once,
   -modernize-use-trailing-return-type,
   -readability-identifier-length,
   -cppcoreguidelines-avoid-magic-numbers,
