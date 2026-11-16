@@ -1,0 +1,16 @@
+# Normalize text to LF in the repository and in working trees on every platform.
+* text=auto eol=lf
+
+# Binary formats: never diff or normalize.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.pdf binary
+*.onnx binary
+*.tflite binary
+*.task binary
+*.pb binary
+*.npy binary
+*.npz binary

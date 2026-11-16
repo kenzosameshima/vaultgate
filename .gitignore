@@ -1,0 +1,80 @@
+# ---------------------------------------------------------------------------
+# Local data: enrolments, datasets, model weights, databases and keys.
+# Biometric data must never be committed (see CONTRIBUTING.md, "Privacy").
+# ---------------------------------------------------------------------------
+/data/*
+!/data/README.md
+
+# Model weights and dataset archives, wherever they end up.
+*.onnx
+*.tflite
+*.task
+*.caffemodel
+*.pt
+*.pth
+*.npy
+*.npz
+*.tgz
+*.tar.gz
+
+# Databases.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# ---------------------------------------------------------------------------
+# Secrets and local configuration.
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+keys/
+secrets/
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+dist/
+*.egg-info/
+
+# ---------------------------------------------------------------------------
+# Rust
+# ---------------------------------------------------------------------------
+/core/target/
+
+# ---------------------------------------------------------------------------
+# C++ / CMake / vcpkg
+# ---------------------------------------------------------------------------
+/vision/build/
+/vision/vcpkg_installed/
+/.vcpkg-cache/
+CMakeUserPresets.json
+compile_commands.json
+
+# ---------------------------------------------------------------------------
+# Editors and operating systems
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
