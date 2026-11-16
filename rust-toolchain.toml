@@ -1,0 +1,6 @@
+# Pinned toolchain for the Rust core (core/). Kept at the repository root so
+# that cargo invoked from anywhere in the tree (hooks, CI, tasks.py) uses it.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
