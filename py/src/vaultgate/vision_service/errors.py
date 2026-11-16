@@ -19,10 +19,6 @@ class ServiceStartError(VisionServiceError):
     """The service could not bind its listening address."""
 
 
-class AcquisitionError(VisionServiceError):
-    """Raised by an evidence source when the camera or a model cannot be used."""
-
-
 class StaleEvidenceError(VisionServiceError):
     """The evidence does not echo this request's nonce or station."""
 
