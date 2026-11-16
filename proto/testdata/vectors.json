@@ -1,0 +1,90 @@
+{
+  "description": "Wire-format vectors for the vaultgate.v1 contract. wire_base64 is the deterministic protobuf encoding of `expected` (proto3 JSON mapping with proto field names). The Python and Rust tests both decode and re-encode every vector and must reproduce the same bytes.",
+  "vectors": [
+    {
+      "name": "vision_evidence_single_face",
+      "message": "vaultgate.v1.VisionEvidence",
+      "wire_base64": "CgpmcmFtZS0wMDAxEgsIwODr1wYQgOWadxoQAAECAwQFBgcICQoLDA0ODyIMdmF1bHQtZG9vci0xKAEyFA0AAPBCFQAAoEIdAADAQiUAAOBCOhgAAAA/AACAvgAAAD4AAIA/AACAvwAAgD1CBXNmYWNlSgcyMDIxZGVjUgV5dW5ldFojDQCAGEMVAADsQh0AACVCJQAAwEItAABgwDUAAABAPQAAAD9gAQ==",
+      "expected": {
+        "frame_id": "frame-0001",
+        "captured_at": "2026-11-16T12:00:00.250Z",
+        "challenge_nonce": "AAECAwQFBgcICQoLDA0ODw==",
+        "station_id": "vault-door-1",
+        "face_count": 1,
+        "bbox": {
+          "x": 120.0,
+          "y": 80.0,
+          "width": 96.0,
+          "height": 112.0
+        },
+        "embedding": [
+          0.5,
+          -0.25,
+          0.125,
+          1.0,
+          -1.0,
+          0.0625
+        ],
+        "model_id": "sface",
+        "model_version": "2021dec",
+        "detector_id": "yunet",
+        "quality": {
+          "sharpness": 152.5,
+          "brightness": 118.0,
+          "contrast": 41.25,
+          "face_size_px": 96.0,
+          "yaw_deg": -3.5,
+          "pitch_deg": 2.0,
+          "roll_deg": 0.5
+        },
+        "liveness_method": "LIVENESS_METHOD_NONE"
+      }
+    },
+    {
+      "name": "auth_request_level3_with_claim",
+      "message": "vaultgate.v1.AuthRequest",
+      "wire_base64": "CgZyZXEtNDISDHZhdWx0LWRvb3ItMxgDIghtaW5pc3RlcipWCgpmcmFtZS0wMDAyGiAgISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+PyIMdmF1bHQtZG9vci0zKAE6CAAAgD4AAEA/QgVzZmFjZWACbQAAYD8=",
+      "expected": {
+        "request_id": "req-42",
+        "station_id": "vault-door-3",
+        "requested_level": "ACCESS_LEVEL_MINISTER",
+        "claimed_user_id": "minister",
+        "evidence": {
+          "frame_id": "frame-0002",
+          "challenge_nonce": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+          "station_id": "vault-door-3",
+          "face_count": 1,
+          "embedding": [
+            0.25,
+            0.75
+          ],
+          "model_id": "sface",
+          "liveness_method": "LIVENESS_METHOD_BLINK",
+          "liveness_score": 0.875
+        }
+      }
+    },
+    {
+      "name": "auth_decision_level_denied",
+      "message": "vaultgate.v1.AuthDecision",
+      "wire_base64": "EAcaCWFuYWx5c3QtNyABLQAAED81AADAPjoMYXVkaXQtMDAwMTIzQgYIweDr1wZKCTIwMjYuMTEuMFIGcmVxLTQz",
+      "expected": {
+        "reason": "DECISION_REASON_LEVEL_DENIED",
+        "matched_user_id": "analyst-7",
+        "effective_level": "ACCESS_LEVEL_GENERAL",
+        "score": 0.5625,
+        "threshold": 0.375,
+        "audit_id": "audit-000123",
+        "decided_at": "2026-11-16T12:00:01Z",
+        "policy_version": "2026.11.0",
+        "request_id": "req-43"
+      }
+    },
+    {
+      "name": "empty_auth_decision_is_a_denial",
+      "message": "vaultgate.v1.AuthDecision",
+      "wire_base64": "",
+      "expected": {}
+    }
+  ]
+}
