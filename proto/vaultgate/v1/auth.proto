@@ -51,6 +51,9 @@ enum DecisionReason {
   DECISION_REASON_VISION_UNAVAILABLE = 11;
   // Any other failure inside the decision path.
   DECISION_REASON_INTERNAL_ERROR = 12;
+  // The evidence comes from a model and detector without a usable calibration
+  // for the requested level.
+  DECISION_REASON_UNSUPPORTED_MODEL = 13;
 }
 
 // One authentication attempt, as evaluated by the policy.
