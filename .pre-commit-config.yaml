@@ -31,7 +31,7 @@ repos:
     rev: v23.1.5
     hooks:
       - id: clang-format
-        types_or: [c++, c]
+        types_or: [c++, c, proto]
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
