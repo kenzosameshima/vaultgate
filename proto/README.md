@@ -1,0 +1,38 @@
+# `proto/`: the contract
+
+The protobuf files here are the single source of truth for every message that
+crosses a process boundary in VaultGate. Bindings are generated, never written
+by hand:
+
+| Language | Generator                                   | Output                                   |
+| -------- | ------------------------------------------- | ---------------------------------------- |
+| Python   | `grpcio-tools` + `mypy-protobuf` (typed)    | `py/src/vaultgate/v1/` (generated, ignored by git) |
+| Rust     | `tonic-prost-build` + `protox` (no `protoc`) | the `vaultgate-proto` crate, at build time |
+| C++      | Phase 3                                     |                                          |
+
+Regenerate the Python bindings with `uv run tasks.py proto`; `setup`, `lint`
+and `test` do it automatically.
+
+## Files
+
+- `vaultgate/v1/evidence.proto`: `VisionEvidence`, what the vision service
+  measured (embedding, face count, quality, liveness, model identifiers).
+- `vaultgate/v1/auth.proto`: `AuthRequest` and `AuthDecision`, the input and
+  output of the access policy, plus `AccessLevel` and `DecisionReason`.
+- `vaultgate/v1/vision_service.proto`: the `VisionService` gRPC API.
+- `testdata/`: wire-format vectors decoded by both the Python and the Rust
+  tests, proving the bindings agree byte for byte.
+
+## Rules
+
+1. **Fail closed by construction.** Every enum's zero value is `*_UNSPECIFIED`
+   and never grants anything. A default-constructed `AuthDecision` is a denial
+   (`granted = false`, reason `UNSPECIFIED`).
+2. **Evidence is untrusted.** Nothing in `VisionEvidence` is a decision. The
+   core validates the nonce, station, capture time, model and every number.
+3. **Additive changes only within `v1`.** Never renumber or reuse a field
+   number; mark removed fields `reserved`. Anything incompatible goes into a
+   new `vaultgate.v2` package.
+4. **Style.** One request and one response message per RPC
+   (`AcquireRequest`, `AcquireResponse`), enum values prefixed with the enum
+   name, comments on every message, and files formatted by `clang-format`.

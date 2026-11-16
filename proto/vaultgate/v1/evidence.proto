@@ -1,0 +1,80 @@
+// Evidence produced by the vision service.
+//
+// Everything in this file is untrusted input for the decision core: the vision
+// service reports what it measured and never decides. The core validates every
+// field and fails closed on anything missing, malformed or out of range.
+syntax = "proto3";
+
+package vaultgate.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Axis-aligned bounding box in pixel coordinates of the acquired frame.
+message BoundingBox {
+  // Left edge.
+  float x = 1;
+  // Top edge.
+  float y = 2;
+  float width = 3;
+  float height = 4;
+}
+
+// Image-quality measurements of the face region, used to reject captures that
+// are too dark, too blurred, too small or too far from a frontal pose.
+message QualityMetrics {
+  // Variance of the Laplacian of the face crop; higher is sharper.
+  float sharpness = 1;
+  // Mean luma of the face crop, in [0, 255].
+  float brightness = 2;
+  // RMS contrast: standard deviation of the luma of the face crop.
+  float contrast = 3;
+  // Shorter side of the face bounding box, in pixels.
+  float face_size_px = 4;
+  // Estimated head pose in degrees; 0 is frontal.
+  float yaw_deg = 5;
+  float pitch_deg = 6;
+  float roll_deg = 7;
+}
+
+// How the liveness score was obtained.
+enum LivenessMethod {
+  // Never valid; consumers treat it as liveness not established.
+  LIVENESS_METHOD_UNSPECIFIED = 0;
+  // Liveness was not evaluated; the score carries no meaning.
+  LIVENESS_METHOD_NONE = 1;
+  // Passive check: blink detection from the eye aspect ratio over a short clip.
+  LIVENESS_METHOD_BLINK = 2;
+  // Active check: the subject performed a challenge issued by the core.
+  LIVENESS_METHOD_ACTIVE_CHALLENGE = 3;
+}
+
+// One capture analysed by the vision service.
+message VisionEvidence {
+  // Unique identifier of the analysed frame, for audit correlation.
+  string frame_id = 1;
+  // When the frame was captured, according to the vision service clock.
+  google.protobuf.Timestamp captured_at = 2;
+  // Nonce of the request that produced this evidence, echoed verbatim. Binds
+  // the evidence to one request so that stale or replayed evidence is rejected.
+  bytes challenge_nonce = 3;
+  // Station (door terminal) whose camera produced the frame.
+  string station_id = 4;
+  // Number of faces detected in the frame. The policy requires exactly one.
+  uint32 face_count = 5;
+  // Bounding box of the face the embedding was computed from; unset unless
+  // face_count is 1.
+  BoundingBox bbox = 6;
+  // Face embedding (feature vector); empty unless face_count is 1.
+  repeated float embedding = 7;
+  // Embedding model that produced `embedding`. Thresholds are keyed by it, so
+  // evidence from a model without configured thresholds is always denied.
+  string model_id = 8;
+  string model_version = 9;
+  // Face detector used for segmentation, recorded for audit.
+  string detector_id = 10;
+  // Quality of the face region; unset unless face_count is 1.
+  QualityMetrics quality = 11;
+  // Liveness method and score; the score is in [0, 1].
+  LivenessMethod liveness_method = 12;
+  float liveness_score = 13;
+}
