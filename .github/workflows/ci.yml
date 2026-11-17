@@ -90,7 +90,9 @@ jobs:
   cpp:
     name: cpp (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # OpenCV with its DNN module takes most of an hour to build the first time;
+    # later runs restore it from the vcpkg binary cache.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +112,15 @@ jobs:
         with:
           path: .vcpkg-cache
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vision/vcpkg.json', 'vision/vcpkg-configuration.json') }}
+          # Binary packages are keyed by their own ABI hash, so an older cache
+          # still saves every package the manifest change did not touch.
+          restore-keys: vcpkg-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/models
+          key: models-${{ runner.os }}-${{ hashFiles('config/models.yaml') }}
+      - name: Fetch and verify pinned models
+        run: uv run tasks.py fetch-models
       - name: Build and test
         run: uv run tasks.py test --only cpp --strict
 
