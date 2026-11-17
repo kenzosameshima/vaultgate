@@ -5,10 +5,10 @@
 //! as `f32` and are compared in `f64`. Non-finite scores never win and are
 //! never accepted.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Which way a metric improves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     /// Similarities.
@@ -18,7 +18,7 @@ pub enum Direction {
 }
 
 /// Supported comparison metrics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Metric {
     /// Cosine of the angle, in [-1, 1].
