@@ -1,0 +1,278 @@
+"""Access control: every attempt ends in an audited decision; no audit record, no access."""
+
+import json
+import sqlite3
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from policy_fixtures import (
+    ANA_FACE,
+    MINISTER_FACE,
+    NOW,
+    POLICY,
+    STRANGER_FACE,
+    TOY,
+    engine,
+    evidence,
+)
+from vaultgate.access import AccessController, capture_templates
+from vaultgate.audit import AuditLog
+from vaultgate.database import connect
+from vaultgate.errors import AcquisitionError
+from vaultgate.pipeline.classification import Metric
+from vaultgate.pipeline.pipeline import FacePipeline
+from vaultgate.pipeline.preprocessing import ALIGNMENT_TEMPLATE_112
+from vaultgate.pipeline.types import BoundingBox, Detection, Embedding, FaceCrop, Frame, Landmarks
+from vaultgate.policy.config import Level
+from vaultgate.v1 import auth_pb2, evidence_pb2
+from vaultgate.vault import TemplateVault
+from vaultgate.vision_service import StaleEvidenceError, VisionCallError
+
+KEY = bytes(range(32))
+Open = Callable[[], AccessController]
+
+
+@pytest.fixture
+def db_path(tmp_path: Path) -> Path:
+    return tmp_path / "vaultgate.db"
+
+
+@pytest.fixture
+def controller(db_path: Path) -> Iterator[Open]:
+    """Opens a fresh controller (and connection) on the same database each call."""
+    connections: list[sqlite3.Connection] = []
+
+    def open_controller() -> AccessController:
+        connections.append(connect(db_path))
+        db = connections[-1]
+        return AccessController(db, engine(), TemplateVault(db, KEY))
+
+    yield open_controller
+    for db in connections:
+        db.close()
+
+
+@pytest.fixture
+def enrolled(controller: Open) -> Open:
+    access = controller()
+    access.enrol("ana", Level.GENERAL, TOY, [ANA_FACE], now=NOW)
+    access.enrol("minister", Level.MINISTER, TOY, [MINISTER_FACE], now=NOW)
+    return controller
+
+
+def showing(face: np.ndarray) -> Callable[[str], evidence_pb2.VisionEvidence]:
+    return lambda station: evidence(face, station_id=station)
+
+
+def failing(error: Exception) -> Callable[[str], evidence_pb2.VisionEvidence]:
+    def acquire(station: str) -> evidence_pb2.VisionEvidence:
+        raise error
+
+    return acquire
+
+
+def audit_events(db_path: Path) -> list[dict[str, object]]:
+    db = connect(db_path)
+    try:
+        rows = db.execute("SELECT record FROM audit ORDER BY seq").fetchall()
+    finally:
+        db.close()
+    return [json.loads(text)["event"] for (text,) in rows]
+
+
+def test_a_grant_is_audited_before_it_is_returned(enrolled: Open, db_path: Path) -> None:
+    decision = enrolled().attempt("door-1", Level.GENERAL, None, showing(ANA_FACE))
+
+    assert decision.granted
+    assert decision.reason == auth_pb2.DECISION_REASON_GRANTED
+    assert decision.matched_user_id == "ana"
+    assert decision.audit_id == "3"
+    record = audit_events(db_path)[-1]
+    assert record["kind"] == "decision"
+    assert record["granted"] is True
+    assert record["reason"] == "GRANTED"
+    assert record["matched_user_id"] == "ana"
+    assert record["request_id"] == decision.request_id
+    assert record["station_id"] == "door-1"
+
+
+def test_a_denial_is_audited_too(enrolled: Open, db_path: Path) -> None:
+    decision = enrolled().attempt("door-1", Level.GENERAL, None, showing(STRANGER_FACE))
+
+    assert not decision.granted
+    assert decision.reason == auth_pb2.DECISION_REASON_NO_MATCH
+    assert audit_events(db_path)[-1]["reason"] == "NO_MATCH"
+
+
+def test_without_an_audit_record_a_grant_becomes_a_denial(enrolled: Open, db_path: Path) -> None:
+    access = enrolled()
+    access.db.execute(
+        "CREATE TRIGGER audit_full BEFORE INSERT ON audit "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    decision = access.attempt("door-1", Level.GENERAL, None, showing(ANA_FACE))
+
+    assert not decision.granted
+    assert decision.reason == auth_pb2.DECISION_REASON_INTERNAL_ERROR
+    assert decision.audit_id == ""
+    assert len(audit_events(db_path)) == 2  # only the enrolments
+
+
+def test_failures_lock_out_across_processes(enrolled: Open) -> None:
+    for _ in range(3):
+        denied = enrolled().attempt("door-1", Level.GENERAL, "ana", showing(STRANGER_FACE))
+        assert denied.reason == auth_pb2.DECISION_REASON_NO_MATCH
+
+    locked = enrolled().attempt("door-1", Level.GENERAL, "ana", showing(ANA_FACE))
+    assert locked.reason == auth_pb2.DECISION_REASON_LOCKED_OUT
+    elsewhere = enrolled().attempt("door-2", Level.GENERAL, "ana", showing(ANA_FACE))
+    assert elsewhere.granted
+
+
+def test_an_unreachable_vision_service_is_audited_as_unavailable(
+    enrolled: Open, db_path: Path
+) -> None:
+    error = VisionCallError("Acquire failed with UNAVAILABLE: camera 0 could not be opened", None)
+    decision = enrolled().attempt("door-1", Level.GENERAL, None, failing(error))
+
+    assert decision.reason == auth_pb2.DECISION_REASON_VISION_UNAVAILABLE
+    record = audit_events(db_path)[-1]
+    assert record["reason"] == "VISION_UNAVAILABLE"
+    assert "camera 0" in str(record["detail"])
+
+
+def test_evidence_that_does_not_echo_the_nonce_counts_towards_a_lockout(enrolled: Open) -> None:
+    stale = failing(StaleEvidenceError("evidence does not echo the request nonce"))
+    for _ in range(3):
+        decision = enrolled().attempt("door-1", Level.MINISTER, "minister", stale)
+        assert decision.reason == auth_pb2.DECISION_REASON_STALE_EVIDENCE
+
+    locked = enrolled().attempt("door-1", Level.MINISTER, "minister", showing(MINISTER_FACE))
+    assert locked.reason == auth_pb2.DECISION_REASON_LOCKED_OUT
+
+
+def test_an_unexpected_capture_error_is_an_internal_error(enrolled: Open) -> None:
+    decision = enrolled().attempt("door-1", Level.GENERAL, None, failing(RuntimeError("bug")))
+    assert decision.reason == auth_pb2.DECISION_REASON_INTERNAL_ERROR
+    assert not decision.granted
+
+
+def test_enrolment_is_audited_without_the_templates(controller: Open, db_path: Path) -> None:
+    template = np.array([0.123456, 0.654321], dtype=np.float32)
+    seq = controller().enrol("ana", Level.DIRECTOR, TOY, [template, template], now=NOW)
+
+    assert seq == 1
+    (record,) = audit_events(db_path)
+    assert record == {
+        "kind": "enrolment",
+        "user_id": "ana",
+        "clearance": 2,
+        "model_id": TOY[0],
+        "detector_id": TOY[1],
+        "templates": 2,
+        "at": NOW.isoformat(),
+    }
+    assert AuditLog(controller().db).verify().intact
+
+
+def test_a_refused_enrolment_writes_nothing(controller: Open, db_path: Path) -> None:
+    access = controller()
+    access.enrol("ana", Level.GENERAL, TOY, [ANA_FACE], now=NOW)
+    with pytest.raises(ValueError, match="template"):
+        access.enrol("bruno", Level.GENERAL, TOY, [], now=NOW)
+
+    assert [user.user_id for user in TemplateVault(access.db, KEY).users()] == ["ana"]
+    assert len(audit_events(db_path)) == 1
+
+
+# --- capturing enrolment templates ------------------------------------------------------
+
+FACE_BOX = BoundingBox(60, 40, 120, 140)
+
+
+def frontal_landmarks(box: BoundingBox) -> Landmarks:
+    scale = box.width / 112
+    points = [(box.x + x * scale, box.y + y * scale) for x, y in ALIGNMENT_TEMPLATE_112]
+    return Landmarks(*points)
+
+
+ONE_FACE = [Detection(FACE_BOX, 0.99, frontal_landmarks(FACE_BOX))]
+TWO_FACES = [*ONE_FACE, Detection(BoundingBox(200, 40, 100, 120), 0.9)]
+
+
+class ScriptedDetector:
+    """Returns the next scripted detection list on each call."""
+
+    detector_id = TOY[1]
+
+    def __init__(self, script: list[list[Detection]]) -> None:
+        self._script = iter(script)
+
+    def detect(self, image: np.ndarray) -> list[Detection]:
+        return next(self._script)
+
+
+class CountingEmbedder:
+    model_id = TOY[0]
+    model_version = "1"
+    metric = Metric.COSINE_SIMILARITY
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def embed(self, face: FaceCrop) -> Embedding:
+        self.calls += 1
+        return np.array([1.0, float(self.calls)], dtype=np.float32)
+
+
+class Frames:
+    def __init__(self, images: list[np.ndarray]) -> None:
+        self._images = iter(images)
+
+    def read(self) -> Frame:
+        image = next(self._images, None)
+        if image is None:
+            raise AcquisitionError("no more images in the test directory")
+        return Frame(image, "f", datetime(2026, 11, 16, tzinfo=UTC), "test")
+
+    def close(self) -> None:
+        """Nothing to release."""
+
+
+def textured() -> np.ndarray:
+    return np.random.default_rng(7).integers(0, 256, (240, 320, 3), dtype=np.uint8)
+
+
+def flat() -> np.ndarray:
+    return np.full((240, 320, 3), 128, dtype=np.uint8)
+
+
+def test_capture_keeps_only_single_sharp_faces() -> None:
+    pipeline = FacePipeline(
+        detector=ScriptedDetector([[], TWO_FACES, ONE_FACE, ONE_FACE, ONE_FACE]),
+        embedder=CountingEmbedder(),
+    )
+    images = [textured(), textured(), flat(), textured(), textured()]
+
+    capture = capture_templates(Frames(images), pipeline, POLICY.quality, samples=2, max_frames=10)
+
+    assert [t.tolist() for t in capture.templates] == [[1.0, 2.0], [1.0, 3.0]]
+    assert len(capture.rejected) == 3
+    assert "no face" in capture.rejected[0]
+    assert "2 faces" in capture.rejected[1]
+    assert "blurred" in capture.rejected[2]
+
+
+def test_capture_stops_when_the_source_runs_out() -> None:
+    pipeline = FacePipeline(detector=ScriptedDetector([ONE_FACE]), embedder=CountingEmbedder())
+
+    capture = capture_templates(
+        Frames([textured()]), pipeline, POLICY.quality, samples=3, max_frames=10
+    )
+
+    assert len(capture.templates) == 1
+    assert "no more images" in capture.rejected[-1]
