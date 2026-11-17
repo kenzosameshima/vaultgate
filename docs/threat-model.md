@@ -8,6 +8,11 @@ code **today**, never what is planned.
 - **planned (Mx)**: designed, scheduled for the named milestone.
 - **not covered**: known gap with no mitigation in scope yet.
 
+The decisions behind the main mitigations are recorded in
+[`docs/adr/`](adr/): process isolation (0002), the fail-closed policy (0003),
+1:1 at level 3 (0004), lockout keys (0005), template encryption (0006), the
+audit chain (0007) and threshold calibration (0008).
+
 ## Assets
 
 | Asset                         | Why it matters                                             |
@@ -91,3 +96,5 @@ code **today**, never what is planned.
   was dropped instead of built.
 - **M4**: thresholds measured on LFW (T11); the quality gate and the matcher
   measured under synthetic stress (T12); open-set 1:N noted as unmeasured (T8).
+- **M5**: reviewed for the end of Phase 1; mitigations linked to their
+  architecture decision records.
