@@ -81,7 +81,8 @@ TEST(VisionVectors, QualityPoseAndAlignmentMatchThePythonReference) {
     expect_close(e["roll_deg"], q.roll_deg, 1e-6, "roll");
 
     const json& a = c["alignment"];
-    const vv::FaceCrop crop = vv::FaceAligner(a["size"], a["margin"]).align(image, detection);
+    const vv::FaceCrop crop =
+        vv::FaceAligner({.output_size = a["size"], .margin = a["margin"]}).align(image, detection);
     EXPECT_EQ(crop.aligned, a["aligned"].get<bool>());
     EXPECT_EQ(crop.image.rows, a["size"].get<int>());
     EXPECT_EQ(crop.image.cols, a["size"].get<int>());

@@ -67,11 +67,17 @@ struct FaceCrop {
   bool aligned = false;
 };
 
+// Alignment settings of config/pipeline.yaml.
+struct AlignmentOptions {
+  int output_size = 112;  // side of the square crop
+  double margin = 0.2;    // context around the box when there are no landmarks
+};
+
 // Aligns on landmarks when they are usable; otherwise crops the box expanded by
 // `margin`, made square and clipped to the frame.
 class FaceAligner {
  public:
-  explicit FaceAligner(int output_size = 112, double margin = 0.2);
+  explicit FaceAligner(const AlignmentOptions& options = {});
   [[nodiscard]] FaceCrop align(const cv::Mat& frame, const Detection& detection) const;
 
  private:

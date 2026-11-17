@@ -9,6 +9,11 @@
 #include <vector>
 
 #include <opencv2/calib3d.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/core/base.hpp>
+#include <opencv2/core/hal/interface.h>
+#include <opencv2/core/mat.hpp>
+#include <opencv2/core/types.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include "vaultgate/vision/pipeline.hpp"
@@ -61,7 +66,7 @@ std::array<double, 3> estimate_pose(const Landmarks& landmarks) {
   std::array<cv::Point2d, 5> upright{};
   std::ranges::transform(points, upright.begin(), [&](const cv::Point2d& p) {
     const cv::Point2d d = p - centre;
-    return cv::Point2d(c * d.x - s * d.y, s * d.x + c * d.y);
+    return cv::Point2d((c * d.x) - (s * d.y), (s * d.x) + (c * d.y));
   });
   const double eye_distance = std::hypot(eye_vector.x, eye_vector.y);
   const double mouth_y = (upright[3].y + upright[4].y) / 2.0;
@@ -70,7 +75,7 @@ std::array<double, 3> estimate_pose(const Landmarks& landmarks) {
     return {nan, nan, degrees(roll)};
   }
   const double yaw_ratio = upright[2].x / eye_distance;
-  const double pitch_ratio = upright[2].y / mouth_y - frontal_nose_ratio();
+  const double pitch_ratio = (upright[2].y / mouth_y) - frontal_nose_ratio();
   const double yaw = degrees(std::asin(std::clamp(2.0 * yaw_ratio, -1.0, 1.0)));
   const double pitch = degrees(std::asin(std::clamp(2.0 * pitch_ratio, -1.0, 1.0)));
   return {yaw, pitch, degrees(roll)};
@@ -83,7 +88,13 @@ Quality measure_quality(const cv::Mat& frame, const Detection& detection) {
   const int x1 = std::min(frame.cols, static_cast<int>(box.x + box.width));
   const int y1 = std::min(frame.rows, static_cast<int>(box.y + box.height));
   const double nan = std::numeric_limits<double>::quiet_NaN();
-  Quality quality{nan, nan, nan, std::min(box.width, box.height), nan, nan, nan};
+  Quality quality{.sharpness = nan,
+                  .brightness = nan,
+                  .contrast = nan,
+                  .face_size_px = std::min(box.width, box.height),
+                  .yaw_deg = nan,
+                  .pitch_deg = nan,
+                  .roll_deg = nan};
   if (x1 > x0 && y1 > y0) {
     // A copy, so the Laplacian reflects at the box border instead of reading the
     // pixels around it, like the reference (which filters a standalone array).
@@ -111,17 +122,19 @@ std::optional<cv::Mat> similarity_transform(const Landmarks& landmarks, int size
   const float scale = static_cast<float>(size) / static_cast<float>(kTemplateSize);
   const std::vector<cv::Point2f> source(landmarks.begin(), landmarks.end());
   std::vector<cv::Point2f> target;
+  target.reserve(kTemplate.size());
   for (const auto& [x, y] : kTemplate) {
     target.emplace_back(x * scale, y * scale);
   }
-  const cv::Mat transform = cv::estimateAffinePartial2D(source, target, cv::noArray(), cv::LMEDS);
+  cv::Mat transform = cv::estimateAffinePartial2D(source, target, cv::noArray(), cv::LMEDS);
   if (transform.empty() || !cv::checkRange(transform)) {
     return std::nullopt;
   }
   return transform;
 }
 
-FaceAligner::FaceAligner(int output_size, double margin) : size_(output_size), margin_(margin) {}
+FaceAligner::FaceAligner(const AlignmentOptions& options)
+    : size_(options.output_size), margin_(options.margin) {}
 
 FaceCrop FaceAligner::align(const cv::Mat& frame, const Detection& detection) const {
   if (detection.landmarks) {
@@ -129,26 +142,26 @@ FaceCrop FaceAligner::align(const cv::Mat& frame, const Detection& detection) co
       cv::Mat warped;
       cv::warpAffine(frame, warped, *transform, cv::Size(size_, size_), cv::INTER_LINEAR,
                      cv::BORDER_REPLICATE);
-      return {warped, true};
+      return {.image = warped, .aligned = true};
     }
   }
   // No usable landmarks: square crop around the box, clipped to the frame.
   // std::nearbyint rounds half to even, like Python's round().
   const Box& box = detection.box;
-  const double side = std::max(box.width, box.height) * (1 + 2 * margin_);
-  const double cx = box.x + box.width / 2;
-  const double cy = box.y + box.height / 2;
+  const double side = std::max(box.width, box.height) * (1 + (2 * margin_));
+  const double cx = box.x + (box.width / 2);
+  const double cy = box.y + (box.height / 2);
   const auto clip = [](double v, int lo, int hi) {
     return std::clamp(static_cast<int>(std::nearbyint(v)), lo, hi);
   };
-  const int x0 = clip(cx - side / 2, 0, frame.cols - 1);
-  const int y0 = clip(cy - side / 2, 0, frame.rows - 1);
-  const int x1 = clip(cx + side / 2, x0 + 1, frame.cols);
-  const int y1 = clip(cy + side / 2, y0 + 1, frame.rows);
+  const int x0 = clip(cx - (side / 2), 0, frame.cols - 1);
+  const int y0 = clip(cy - (side / 2), 0, frame.rows - 1);
+  const int x1 = clip(cx + (side / 2), x0 + 1, frame.cols);
+  const int y1 = clip(cy + (side / 2), y0 + 1, frame.rows);
   cv::Mat resized;
   cv::resize(frame(cv::Rect(x0, y0, x1 - x0, y1 - y0)), resized, cv::Size(size_, size_), 0, 0,
              cv::INTER_AREA);
-  return {resized, false};
+  return {.image = resized, .aligned = false};
 }
 
 }  // namespace vaultgate::vision
