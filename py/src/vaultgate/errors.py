@@ -31,3 +31,7 @@ class ScoreMismatchError(VaultGateError):
 
 class CalibrationError(VaultGateError):
     """A threshold cannot be derived honestly from the available scores."""
+
+
+class VaultError(VaultGateError):
+    """The template key is missing or malformed, or a stored template fails authentication."""
