@@ -10,10 +10,10 @@ tooling.
 
 > **Status: Phase 1 in progress.** The repository foundation, the protobuf
 > contract, the five-phase reference pipeline (served through a gRPC vision
-> service on loopback) and the access policy engine are in place. The encrypted
-> template vault, the audit chain, the CLI and the evaluation harness are the
-> next milestones. Nothing below is claimed to work until the roadmap marks it
-> done.
+> service on loopback), the access policy engine, the encrypted template vault,
+> the audit chain and the `vaultgate` CLI are in place. The evaluation harness
+> and the architecture decision records are the next milestones. Nothing below
+> is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -122,6 +122,40 @@ more permissive than a lower one. Besides table tests, property-based tests
 (Hypothesis) check that access is never granted above the user's clearance,
 that any injected fault denies, and that decisions are deterministic.
 
+## Template vault, audit chain and CLI
+
+Everything the decision core keeps lives in one local SQLite database
+(`data/db/vaultgate.db`) and one key file (`data/keys/templates.key`), both
+ignored by git.
+
+- **Templates are encrypted at rest.** Each embedding is its own AES-256-GCM
+  record under a fresh random nonce, with the user, the technique and the key
+  version as associated data: a record moved to another user or model fails
+  authentication instead of matching. Templates are decrypted only into memory.
+  No face image is ever stored.
+- **Every attempt is audited before it is answered.** An attempt reads the
+  lockout state, decides, and writes its audit record and the new lockout state
+  in one `BEGIN IMMEDIATE` transaction; if that cannot commit, the attempt is
+  denied. Lockouts therefore hold across processes. Enrolments are audited too,
+  without their templates.
+- **The audit log is a hash chain.** Each record is canonical JSON carrying the
+  SHA-256 of its predecessor; `vaultgate audit verify` reports the first
+  edited, missing or reordered record. It cannot detect a dropped tail or a
+  full rewrite (see the [threat model](docs/threat-model.md), T16).
+
+```bash
+uv run vaultgate init                                    # key (created once, never overwritten) and database
+uv run vaultgate enrol ana --clearance general --images path/to/ana/   # or the configured camera
+uv run python -m vaultgate.vision_service --source pipeline            # in another terminal
+uv run vaultgate authenticate --station door-1 --level general         # exit 0 only when granted
+uv run vaultgate authenticate --station door-1 --level minister --claim ana
+uv run vaultgate audit verify
+```
+
+Enrolment keeps only frames with exactly one face that passes the policy's
+quality gate. Levels 2 and 3 require liveness, which the stub never
+establishes, so they deny until Phase 4.
+
 ## Repository layout
 
 ```
@@ -147,7 +181,7 @@ Prerequisites:
   Build Tools copies of CMake and vcpkg are detected automatically.
 
 ```bash
-uv run tasks.py setup    # locked Python env, bindings, pinned models (~39 MB), git hooks
+uv run tasks.py setup    # locked Python env, bindings, pinned models (~39 MB), vault key, git hooks
 uv run tasks.py test     # Python, Rust and C++ tests (missing toolchains are skipped)
 uv run tasks.py lint     # every pre-commit hook on all files, plus cargo clippy
 uv run tasks.py ci       # lint + tests, with missing toolchains treated as errors
@@ -181,7 +215,7 @@ contract rules.
   - [x] Python reference pipeline: five phases behind interfaces, validated YAML config,
         per-technique calibration, pinned models
   - [x] Access policy: three levels, 1:1 at level 3, margin, lockout, fail-closed
-  - [ ] Encrypted template vault, audit chain, enrol and authenticate CLI
+  - [x] Encrypted template vault, audit chain, enrol and authenticate CLI
   - [ ] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
   - [ ] Threat model and architecture decision records
 - **Phase 2:** Rust decision core, validated against the Python reference
