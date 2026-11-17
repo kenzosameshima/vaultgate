@@ -35,4 +35,4 @@ Python, Rust and C++ dependencies are pinned by `uv.lock`, `core/Cargo.lock`
 and the vcpkg baseline in `vision/vcpkg-configuration.json`. The main runtime
 dependencies are permissively licensed: OpenCV (Apache-2.0), NumPy
 (BSD-3-Clause), gRPC (Apache-2.0), protobuf (BSD-3-Clause), Pydantic (MIT),
-PyYAML (MIT), tonic and prost (MIT).
+PyYAML (MIT), cryptography (Apache-2.0 or BSD-3-Clause), tonic and prost (MIT).
