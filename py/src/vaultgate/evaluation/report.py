@@ -202,8 +202,9 @@ METHOD_NOTES = [
 
 # --- ROC chart (SVG) --------------------------------------------------------------------
 
-WIDTH, HEIGHT = 640, 400
-LEFT, RIGHT, TOP, BOTTOM = 64, 24, 16, 56
+WIDTH, HEIGHT = 640, 440
+# The bottom margin holds the axis title and the legend, outside the data area.
+LEFT, RIGHT, TOP, BOTTOM = 64, 24, 16, 104
 # Categorical slots 1 and 2, validated for colour-vision deficiencies in both modes.
 STYLE = """
 .surface { fill: #fcfcfb; }
@@ -262,7 +263,7 @@ def roc_svg(reports: Sequence[TechniqueReport]) -> str:
             f'<text class="tick" x="{LEFT - 8}" y="{y + 4:.1f}" text-anchor="end">{tar:g}</text>'
         )
     parts.append(
-        f'<text class="axis-title" x="{(LEFT + WIDTH - RIGHT) / 2}" y="{HEIGHT - 12}" '
+        f'<text class="axis-title" x="{(LEFT + WIDTH - RIGHT) / 2}" y="{plot_bottom + 38}" '
         'text-anchor="middle">False accept rate (log scale)</text>'
     )
     parts.append(
@@ -273,10 +274,10 @@ def roc_svg(reports: Sequence[TechniqueReport]) -> str:
         fars, tars = sampled_roc(report)
         points = " ".join(f"{_x(f):.1f},{_y(t):.1f}" for f, t in zip(fars, tars, strict=True))
         parts.append(f'<polyline class="series s{n}" points="{points}"/>')
-    # Legend in the empty lower right of the plot, with each name next to its swatch.
+    # Legend under the axis, each name next to its swatch.
     for n, report in enumerate(reports[:2]):
-        y = plot_bottom - 40 + 20 * n
-        x = WIDTH - RIGHT - 250
+        y = plot_bottom + 62 + 20 * n
+        x = LEFT
         parts.append(f'<line class="series s{n}" x1="{x}" y1="{y}" x2="{x + 24}" y2="{y}"/>')
         parts.append(
             f'<text class="name" x="{x + 32}" y="{y + 4}">'
