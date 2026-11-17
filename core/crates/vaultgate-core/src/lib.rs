@@ -1,10 +1,15 @@
 //! Trusted decision core for VaultGate.
 //!
 //! The core receives untrusted evidence from the vision service and owns every
-//! access decision: per-level policy and thresholds, lockout, the encrypted
-//! template vault and the hash-chained audit log. Only this scaffold exists in
-//! Phase 1; the implementation lands in Phase 2 and is validated against the
-//! Python reference implementation.
+//! access decision. Phase 2 ports the Python reference here step by step; the
+//! access policy comes first and must reproduce every vector in
+//! `proto/testdata/decisions.json`. The template vault, the audit log and the
+//! service follow.
+
+pub mod config;
+pub mod engine;
+pub mod lockout;
+pub mod matching;
 
 /// Version of the decision core, taken from the crate manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
