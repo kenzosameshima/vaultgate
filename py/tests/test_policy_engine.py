@@ -281,3 +281,22 @@ def test_capture_problems_do_not_count_towards_a_lockout() -> None:
             request(ev=evidence(None, face_count=0), claim="ana"), GALLERY, lockouts
         )
     assert lockouts == Lockouts()
+
+
+def test_refuse_denies_and_counts_like_a_decision() -> None:
+    lockouts = Lockouts()
+    for _ in range(POLICY.lockout.max_failures):
+        decision, lockouts = engine().refuse(
+            request(claim="ana"), lockouts, Reason.STALE_EVIDENCE, "nonce not echoed"
+        )
+        assert not decision.granted
+        assert (decision.reason, decision.detail) == (Reason.STALE_EVIDENCE, "nonce not echoed")
+        assert decision.claimed_user_id == "ana"
+
+    locked, _ = engine().decide(request(claim="ana"), GALLERY, lockouts)
+    assert locked.reason is Reason.LOCKED_OUT
+
+
+def test_refuse_cannot_grant() -> None:
+    with pytest.raises(ValueError, match="cannot grant"):
+        engine().refuse(request(), Lockouts(), Reason.GRANTED, "")
