@@ -20,8 +20,12 @@ and `test` do it automatically.
 - `vaultgate/v1/auth.proto`: `AuthRequest` and `AuthDecision`, the input and
   output of the access policy, plus `AccessLevel` and `DecisionReason`.
 - `vaultgate/v1/vision_service.proto`: the `VisionService` gRPC API.
-- `testdata/`: wire-format vectors decoded by both the Python and the Rust
-  tests, proving the bindings agree byte for byte.
+- `testdata/vectors.json`: wire-format vectors decoded by both the Python and
+  the Rust tests, proving the bindings agree byte for byte.
+- `testdata/decisions.json`: access decisions of the Python reference policy
+  (single requests, lockout sequences and seeded random cases) that the Rust
+  core must reproduce. A Python test fails when it is stale; regenerate with
+  `VAULTGATE_UPDATE_VECTORS=1 uv run pytest py/tests/test_decision_vectors.py`.
 
 ## Rules
 
