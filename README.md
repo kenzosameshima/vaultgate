@@ -8,12 +8,12 @@ control, built as a small polyglot system: **C++20** for vision, **Rust** for
 the trusted decision core, **Python** for the reference pipeline, evaluation and
 tooling.
 
-> **Status: Phase 1 in progress.** The repository foundation, the protobuf
+> **Status: Phase 1 complete.** The repository foundation, the protobuf
 > contract, the five-phase reference pipeline (served through a gRPC vision
 > service on loopback), the access policy engine, the encrypted template vault,
 > the audit chain, the `vaultgate` CLI and the evaluation harness are in place,
-> with thresholds measured on LFW. The architecture decision records close
-> Phase 1. Nothing below is claimed to work until the roadmap marks it done.
+> with thresholds measured on LFW. The Rust decision core (Phase 2) is next.
+> Nothing below is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -42,7 +42,9 @@ flowchart LR
     core --> py["Python<br/>admin API, evaluation, reports"]
 ```
 
-Design principles:
+Design principles (the reasoning behind each is recorded in
+[`docs/adr/`](docs/adr/); the threats they answer, in the
+[threat model](docs/threat-model.md)):
 
 1. **Perception is untrusted evidence; decisions live in a small trusted core.**
    The vision service only reports an embedding, a liveness score and quality
@@ -240,7 +242,7 @@ contract rules.
   - [x] Access policy: three levels, 1:1 at level 3, margin, lockout, fail-closed
   - [x] Encrypted template vault, audit chain, enrol and authenticate CLI
   - [x] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
-  - [ ] Threat model and architecture decision records
+  - [x] Threat model and architecture decision records
 - **Phase 2:** Rust decision core, validated against the Python reference
 - **Phase 3:** C++ vision service replacing the Python v0, with differential tests
 - **Phase 4:** real liveness detection, admin panel, PDF/CSV reports
