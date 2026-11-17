@@ -15,11 +15,17 @@ option(VAULTGATE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(VAULTGATE_ENABLE_CLANG_TIDY "Run clang-tidy on the library sources" OFF)
 
 # --- library ------------------------------------------------------------------
-add_library(vaultgate_vision src/version.cpp)
+find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc calib3d dnn objdetect)
+find_path(PICOSHA2_INCLUDE_DIRS "picosha2.h" REQUIRED)
+
+add_library(vaultgate_vision src/version.cpp src/geometry.cpp src/models.cpp)
 add_library(vaultgate::vision ALIAS vaultgate_vision)
 target_include_directories(vaultgate_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(vaultgate_vision PUBLIC cxx_std_20)
 target_compile_definitions(vaultgate_vision PRIVATE VAULTGATE_VISION_VERSION="${PROJECT_VERSION}")
+target_include_directories(vaultgate_vision PRIVATE ${PICOSHA2_INCLUDE_DIRS})
+target_link_libraries(vaultgate_vision PUBLIC opencv_core opencv_imgproc opencv_calib3d opencv_dnn
+                                              opencv_objdetect)
 
 if(MSVC)
   target_compile_options(vaultgate_vision PRIVATE /W4 /permissive- /utf-8
@@ -39,8 +45,13 @@ endif()
 if(VAULTGATE_BUILD_TESTS)
   enable_testing()
   find_package(GTest CONFIG REQUIRED)
-  add_executable(vaultgate_vision_tests tests/version_test.cpp)
-  target_link_libraries(vaultgate_vision_tests PRIVATE vaultgate::vision GTest::gtest_main)
+  find_package(nlohmann_json CONFIG REQUIRED)
+  add_executable(vaultgate_vision_tests tests/version_test.cpp tests/pipeline_test.cpp)
+  target_link_libraries(vaultgate_vision_tests PRIVATE vaultgate::vision GTest::gtest_main
+                                                       nlohmann_json::nlohmann_json)
+  # The tests read the shared vectors and the pinned models from the repository.
+  get_filename_component(VAULTGATE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+  target_compile_definitions(vaultgate_vision_tests PRIVATE VAULTGATE_REPO_ROOT="${VAULTGATE_REPO_ROOT}")
   include(GoogleTest)
   gtest_discover_tests(vaultgate_vision_tests DISCOVERY_MODE PRE_TEST)
 endif()
