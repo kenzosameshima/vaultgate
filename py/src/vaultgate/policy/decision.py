@@ -1,6 +1,6 @@
 """The policy's output: a decision with everything the audit log must record."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from enum import IntEnum
 
@@ -55,6 +55,12 @@ class Decision:
     def __post_init__(self) -> None:
         if self.granted is not (self.reason is Reason.GRANTED):
             raise ValueError("granted must be true exactly when the reason is GRANTED")
+
+    def to_record(self) -> dict[str, object]:
+        """The audit record of this decision: JSON values only, the reason by name."""
+        record = asdict(self)
+        record.update(reason=self.reason.name, decided_at=self.decided_at.isoformat())
+        return record
 
     def to_proto(self, audit_id: str = "") -> auth_pb2.AuthDecision:
         decided_at = Timestamp()
