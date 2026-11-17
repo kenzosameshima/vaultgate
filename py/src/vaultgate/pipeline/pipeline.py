@@ -24,7 +24,7 @@ from vaultgate.pipeline.liveness import (
 from vaultgate.pipeline.preprocessing import FaceAligner, PreprocessingChain
 from vaultgate.pipeline.quality import Quality, measure_quality
 from vaultgate.pipeline.segmentation import Detector
-from vaultgate.pipeline.types import Detection, Embedding, Frame
+from vaultgate.pipeline.types import Detection, Embedding, FaceCrop, Frame, Image
 from vaultgate.v1 import evidence_pb2
 
 _LIVENESS_TO_PROTO = {
@@ -98,9 +98,7 @@ class FacePipeline:
         liveness = LivenessResult(LivenessMethod.NONE, 0.0)
         if len(detections) == 1:
             face = detections[0]
-            crop = self._aligner.align(prepared, face)  # phase 2 (geometric)
-            crop = type(crop)(self._face_steps.apply(crop.image), crop.aligned)
-            embedding = self._embedder.embed(crop)  # phase 4
+            embedding = self._embed(prepared, face)
             quality = measure_quality(frame.image, face)
             liveness = self._liveness.check(frame, face)
         return FaceAnalysis(
@@ -114,6 +112,31 @@ class FacePipeline:
             model_id=self.model_id,
             model_version=self.model_version,
         )
+
+    def embed_subject(self, image: Image) -> tuple[Embedding, Detection] | None:
+        """Embed the face at the centre of ``image``; for evaluation datasets only.
+
+        Datasets such as LFW are cropped around one subject but often show other
+        people behind them. Unlike ``analyze``, which refuses several faces, this
+        picks the largest face containing the image centre, or returns ``None``.
+        """
+        prepared = self._frame_steps.apply(image)
+        height, width = image.shape[:2]
+        cx, cy = width / 2, height / 2
+        central = [
+            d
+            for d in self._detector.detect(prepared)
+            if d.box.x <= cx <= d.box.x + d.box.width and d.box.y <= cy <= d.box.y + d.box.height
+        ]
+        if not central:
+            return None
+        face = max(central, key=lambda d: d.box.width * d.box.height)
+        return self._embed(prepared, face), face
+
+    def _embed(self, prepared: Image, face: Detection) -> Embedding:
+        crop = self._aligner.align(prepared, face)  # phase 2 (geometric)
+        crop = FaceCrop(self._face_steps.apply(crop.image), crop.aligned)
+        return self._embedder.embed(crop)  # phase 4
 
 
 def to_evidence(analysis: FaceAnalysis) -> evidence_pb2.VisionEvidence:
