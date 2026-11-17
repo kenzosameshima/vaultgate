@@ -26,6 +26,11 @@ and `test` do it automatically.
   (single requests, lockout sequences and seeded random cases) that the Rust
   core must reproduce. A Python test fails when it is stale; regenerate with
   `VAULTGATE_UPDATE_VECTORS=1 uv run pytest py/tests/test_decision_vectors.py`.
+- `testdata/vault_python.json`, `testdata/vault_rust.json`: the rows of a
+  database (encrypted templates, audit chain, lockouts) written by each
+  implementation with a test key; each side's tests must read the other's.
+  Nonces are random, so they change only when regenerated on purpose with
+  `VAULTGATE_UPDATE_VECTORS=1` (pytest for Python, `cargo test` for Rust).
 
 ## Rules
 
