@@ -1,0 +1,21 @@
+# Evaluation datasets. Never committed: `uv run tasks.py eval` downloads them
+# into data/datasets/ and checks size and SHA-256 before use. Checksums match
+# the ones scikit-learn publishes for the same mirror (sklearn/datasets/_lfw.py).
+# Terms: docs/licenses.md.
+schema_version: 1
+datasets:
+  - id: lfw_archive
+    file: lfw.tgz
+    url: https://ndownloader.figshare.com/files/5976018
+    sha256: 055f7d9c632d7370e6fb4afc7468d40f970c34a80d4c6f50ffec63f5a8d536c0
+    size: 180566744
+    license: no license stated; distributed for research by UMass Amherst
+    source: Labeled Faces in the Wild (lfw.tgz), figshare mirror used by scikit-learn
+
+  - id: lfw_pairs
+    file: pairs.txt
+    url: https://ndownloader.figshare.com/files/5976006
+    sha256: ea42330c62c92989f9d7c03237ed5d591365e89b3e649747777b70e692dc1592
+    size: 155335
+    license: no license stated; distributed for research by UMass Amherst
+    source: LFW View 2 protocol (pairs.txt), figshare mirror used by scikit-learn
