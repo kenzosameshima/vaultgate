@@ -5,6 +5,7 @@ Run from the repository root:
     uv run tasks.py setup          install the Python environment, models, vault key and git hooks
     uv run tasks.py proto          regenerate the Python bindings of the protobuf contract
     uv run tasks.py fetch-models   download and verify the pinned model weights
+    uv run tasks.py eval           evaluate on LFW (downloads ~180 MB once); writes docs/metrics.md
     uv run tasks.py lint           every pre-commit hook on all files, plus cargo clippy
     uv run tasks.py fmt            apply all formatters
     uv run tasks.py test           Python, Rust and C++ tests
@@ -253,6 +254,14 @@ def task_fetch_models(_: argparse.Namespace) -> list[str]:
     return []
 
 
+def task_eval(_: argparse.Namespace) -> list[str]:
+    generate_proto()
+    fetch_models()
+    log("evaluating on LFW; the first run downloads the dataset (about 180 MB)")
+    run(uv_run("python", "scripts/evaluate.py"))
+    return []
+
+
 def task_fmt(_: argparse.Namespace) -> list[str]:
     run(uv_run("ruff", "check", "--fix"), check=False)
     for hook in ("ruff-format", "clang-format", "end-of-file-fixer", "trailing-whitespace"):
@@ -311,6 +320,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("setup", task_setup, "install the Python environment and git hooks")
     add("proto", task_proto, "regenerate the Python bindings of the protobuf contract")
     add("fetch-models", task_fetch_models, "download and verify the pinned model weights")
+    add("eval", task_eval, "evaluate on LFW and write docs/metrics.md and docs/figures/roc.svg")
     add("fmt", task_fmt, "apply all formatters")
     for sub in (
         add("lint", task_lint, "run every pre-commit hook on all files, plus cargo clippy"),
