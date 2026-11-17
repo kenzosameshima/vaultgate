@@ -117,13 +117,35 @@ class PolicyEngine:
     def decide(
         self, request: auth_pb2.AuthRequest, gallery: Gallery, lockouts: Lockouts
     ) -> tuple[Decision, Lockouts]:
+        return self._conclude(
+            request, lockouts, lambda now: self._evaluate(request, gallery, lockouts, now)
+        )
+
+    def refuse(
+        self, request: auth_pb2.AuthRequest, lockouts: Lockouts, reason: Reason, detail: str
+    ) -> tuple[Decision, Lockouts]:
+        """Deny ``request`` for a failure the caller found before the policy could run.
+
+        For example an unreachable vision service, or evidence that does not echo
+        the request nonce. The denial is built and counted like any other.
+        """
+        if reason is Reason.GRANTED:
+            raise ValueError("refuse cannot grant access")
+        return self._conclude(request, lockouts, lambda _: _Outcome(reason, detail))
+
+    def _conclude(
+        self,
+        request: auth_pb2.AuthRequest,
+        lockouts: Lockouts,
+        outcome_at: Callable[[datetime], _Outcome],
+    ) -> tuple[Decision, Lockouts]:
         try:
             now = self._clock()
         except Exception as exc:  # noqa: BLE001 - fail closed: no time, no decision
             return self._internal_error(request, UNKNOWN_TIME, exc), lockouts
         try:
             try:
-                outcome = self._evaluate(request, gallery, lockouts, now)
+                outcome = outcome_at(now)
             except _Deny as denial:
                 outcome = denial.outcome
             decision = self._decision(request, now, outcome)
