@@ -5,12 +5,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <system_error>
 #include <vector>
 
+#include <opencv2/core/mat.hpp>
 #include <opencv2/imgproc.hpp>
+#include <opencv2/objdetect/face.hpp>
 #include <picosha2.h>
 
 #include "vaultgate/vision/pipeline.hpp"
@@ -20,6 +23,7 @@ namespace {
 
 constexpr int kSFaceInput = 112;
 constexpr int kYuNetScoreColumn = 14;
+constexpr int kLandmarkCount = 5;
 
 }  // namespace
 
@@ -62,10 +66,12 @@ std::vector<Detection> YuNetDetector::detect(const cv::Mat& frame) {
   for (int r = 0; r < rows.rows; ++r) {
     const auto at = [&rows, r](int column) { return rows.at<float>(r, column); };
     Landmarks points{};
-    for (int i = 0; i < static_cast<int>(points.size()); ++i) {
-      points.at(static_cast<std::size_t>(i)) = {at(4 + 2 * i), at(5 + 2 * i)};
+    for (int i = 0; i < kLandmarkCount; ++i) {
+      points.at(static_cast<std::size_t>(i)) = {at(4 + (2 * i)), at(5 + (2 * i))};
     }
-    detections.push_back({{at(0), at(1), at(2), at(3)}, at(kYuNetScoreColumn), points});
+    detections.push_back({.box = {.x = at(0), .y = at(1), .width = at(2), .height = at(3)},
+                          .score = at(kYuNetScoreColumn),
+                          .landmarks = points});
   }
   return detections;
 }
