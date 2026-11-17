@@ -127,3 +127,21 @@ def test_a_failing_phase_is_not_swallowed() -> None:
         pipeline(FakeDetector([], error=RuntimeError("detector crashed")), FakeEmbedder()).analyze(
             frame()
         )
+
+
+def test_embed_subject_picks_the_face_at_the_centre() -> None:
+    edge = Detection(BoundingBox(0, 0, 50, 50), 0.99)
+    central = Detection(BoundingBox(110, 70, 100, 100), 0.90)
+    embedder = FakeEmbedder()
+    result = pipeline(FakeDetector([edge, central]), embedder).embed_subject(frame().image)
+
+    assert result is not None
+    embedding, face = result
+    assert face == central
+    assert embedding.tolist() == [0.5, -0.25, 1.0]
+    assert len(embedder.faces) == 1
+
+
+def test_embed_subject_without_a_central_face_finds_nothing() -> None:
+    edge = Detection(BoundingBox(0, 0, 50, 50), 0.99)
+    assert pipeline(FakeDetector([edge]), FakeEmbedder()).embed_subject(frame().image) is None
