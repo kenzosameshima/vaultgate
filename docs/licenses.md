@@ -26,8 +26,13 @@ locally by the evaluation harness.
 
 ## Datasets
 
-The evaluation datasets and their terms are listed here when the evaluation
-harness lands.
+| Dataset | Files | Source | Terms |
+| ------- | ----- | ------ | ----- |
+| Labeled Faces in the Wild (LFW) | `lfw.tgz`, `pairs.txt` (View 2) | University of Massachusetts Amherst; downloaded from the figshare mirror that scikit-learn uses, pinned in `config/datasets.yaml` | No license is stated; the authors distribute it for research. Cite: G. B. Huang, M. Ramesh, T. Berg and E. Learned-Miller, *Labeled Faces in the Wild: A Database for Studying Face Recognition in Unconstrained Environments*, UMass Amherst Technical Report 07-49, 2007. |
+
+LFW consists of news photographs of mostly public figures. The harness reads
+the images locally under `data/datasets/` and never redistributes them;
+`docs/metrics.md` and `docs/figures/` contain only aggregate numbers and curves.
 
 ## Software dependencies
 
