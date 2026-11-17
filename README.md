@@ -11,9 +11,9 @@ tooling.
 > **Status: Phase 1 in progress.** The repository foundation, the protobuf
 > contract, the five-phase reference pipeline (served through a gRPC vision
 > service on loopback), the access policy engine, the encrypted template vault,
-> the audit chain and the `vaultgate` CLI are in place. The evaluation harness
-> and the architecture decision records are the next milestones. Nothing below
-> is claimed to work until the roadmap marks it done.
+> the audit chain, the `vaultgate` CLI and the evaluation harness are in place,
+> with thresholds measured on LFW. The architecture decision records close
+> Phase 1. Nothing below is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -156,6 +156,28 @@ Enrolment keeps only frames with exactly one face that passes the policy's
 quality gate. Levels 2 and 3 require liveness, which the stub never
 establishes, so they deny until Phase 4.
 
+## Evaluation
+
+`uv run tasks.py eval` downloads LFW once (about 180 MB, pinned by size and
+SHA-256 in `config/datasets.yaml`), runs both techniques on the View 2 protocol
+and on a synthetic stress set, and regenerates [`docs/metrics.md`](docs/metrics.md)
+and the ROC chart. On the 6000 LFW pairs:
+
+| Technique | EER | 10-fold accuracy | At the policy's threshold |
+| --------- | --- | ---------------- | ------------------------- |
+| YuNet + SFace | 0.87% | 99.32% ± 0.38% | FAR 0.067% (95% upper bound 0.24%), FRR 1.67% |
+| Haar + LBPH | 36.5% | 64.2% ± 1.5% | not usable: no level can select it |
+
+- Thresholds are calibrated per FAR target only when the sample supports it
+  (rule of three), so LFW's 3000 impostor pairs stop at 1e-3; every level uses
+  the strictest measured point.
+- Under blur, low light, occlusion and rotation the matcher's FAR stayed at or
+  below 0.3% (one in 300 probes); degradations cost FRR. The quality gate rejects
+  about 11% of clean LFW photos, mostly turned faces, and is left as it is until
+  it can be tuned on captures from the door camera.
+- Not measured: presentation attacks, open-set 1:N identification over a
+  gallery, demographic differentials, real cameras at a door.
+
 ## Repository layout
 
 ```
@@ -186,6 +208,7 @@ uv run tasks.py test     # Python, Rust and C++ tests (missing toolchains are sk
 uv run tasks.py lint     # every pre-commit hook on all files, plus cargo clippy
 uv run tasks.py ci       # lint + tests, with missing toolchains treated as errors
 uv run tasks.py proto    # regenerate the Python bindings after editing proto/
+uv run tasks.py eval     # LFW evaluation (downloads ~180 MB once); rewrites docs/metrics.md
 ```
 
 ### Vision service (v0)
@@ -216,7 +239,7 @@ contract rules.
         per-technique calibration, pinned models
   - [x] Access policy: three levels, 1:1 at level 3, margin, lockout, fail-closed
   - [x] Encrypted template vault, audit chain, enrol and authenticate CLI
-  - [ ] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
+  - [x] Evaluation harness: LFW and synthetic stress sets, FAR/FRR/EER, ROC, confusion matrices
   - [ ] Threat model and architecture decision records
 - **Phase 2:** Rust decision core, validated against the Python reference
 - **Phase 3:** C++ vision service replacing the Python v0, with differential tests
