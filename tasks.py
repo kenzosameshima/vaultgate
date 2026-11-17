@@ -281,7 +281,16 @@ def task_test(args: argparse.Namespace) -> list[str]:
         run(uv_run("pytest", *coverage))
     if "rust" in selected:
         log("Rust tests")
-        notes.append(cargo("test", "--workspace", "--locked", strict=strict))
+        note = cargo("test", "--workspace", "--locked", strict=strict)
+        notes.append(note)
+        if note is None:
+            # cargo test built the binary; compare it with the Python CLI.
+            log("differential test: Python CLI against the Rust binary")
+            generate_proto()
+            env = {"VAULTGATE_REQUIRE_CORE": "1"} if strict else None
+            run(
+                uv_run("pytest", "py/tests/test_differential.py", "-p", "no:cacheprovider"), env=env
+            )
     if "cpp" in selected:
         log("C++ build and tests")
         notes.append(build_vision(strict=strict, run_tests=True))
