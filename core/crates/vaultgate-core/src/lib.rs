@@ -6,10 +6,13 @@
 //! `proto/testdata/decisions.json`. The template vault, the audit log and the
 //! service follow.
 
+pub mod access;
+pub mod canonical;
 pub mod config;
 pub mod engine;
 pub mod lockout;
 pub mod matching;
+pub mod store;
 
 /// Version of the decision core, taken from the crate manifest.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

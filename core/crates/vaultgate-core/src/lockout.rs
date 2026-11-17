@@ -110,3 +110,23 @@ impl Lockouts {
         Lockouts { entries }
     }
 }
+
+/// Formats a time like Python's `datetime.isoformat()` in UTC, the form the
+/// audit log and the lockout table store.
+#[must_use]
+pub fn to_iso(time: Micros) -> String {
+    use chrono::{TimeZone, Utc};
+    match Utc.timestamp_micros(time).single() {
+        Some(at) if time % 1_000_000 == 0 => at.format("%Y-%m-%dT%H:%M:%S+00:00").to_string(),
+        Some(at) => at.format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string(),
+        None => String::new(),
+    }
+}
+
+/// Parses an RFC 3339 time (as written by [`to_iso`] or Python) to microseconds.
+#[must_use]
+pub fn from_iso(text: &str) -> Option<Micros> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|at| at.timestamp_micros())
+}

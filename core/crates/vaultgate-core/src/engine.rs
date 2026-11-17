@@ -153,6 +153,59 @@ pub struct Decision {
     pub detail: String,
 }
 
+impl Decision {
+    /// The audit record of this decision, with the same keys as the Python
+    /// reference's `Decision.to_record()`.
+    #[must_use]
+    pub fn to_record(&self, config_digest: &str) -> serde_json::Value {
+        serde_json::json!({
+            "granted": self.granted,
+            "reason": self.reason.name(),
+            "request_id": self.request_id,
+            "station_id": self.station_id,
+            "requested_level": self.requested_level,
+            "claimed_user_id": self.claimed_user_id,
+            "matched_user_id": self.matched_user_id,
+            "effective_level": self.effective_level.map(|level| level as i32),
+            "score": self.score,
+            "threshold": self.threshold,
+            "metric": self.metric.map(Metric::name),
+            "decided_at": crate::lockout::to_iso(self.decided_at),
+            "policy_version": self.policy_version,
+            "config_digest": config_digest,
+            "model_id": self.model_id,
+            "model_version": self.model_version,
+            "detector_id": self.detector_id,
+            "detail": self.detail,
+        })
+    }
+
+    /// The contract's `AuthDecision`, with the audit record that holds it.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the contract carries float scores"
+    )]
+    pub fn to_proto(&self, audit_id: &str) -> vaultgate_proto::v1::AuthDecision {
+        vaultgate_proto::v1::AuthDecision {
+            granted: self.granted,
+            reason: self.reason as i32,
+            matched_user_id: self.matched_user_id.clone(),
+            effective_level: self.effective_level.map_or(0, |level| level as i32),
+            score: self.score.unwrap_or(0.0) as f32,
+            threshold: self.threshold.unwrap_or(0.0) as f32,
+            audit_id: audit_id.to_owned(),
+            decided_at: Some(prost_types::Timestamp {
+                seconds: self.decided_at.div_euclid(1_000_000),
+                #[allow(clippy::cast_possible_truncation, reason = "below one second")]
+                nanos: (self.decided_at.rem_euclid(1_000_000) * 1000) as i32,
+            }),
+            policy_version: self.policy_version.clone(),
+            request_id: self.request_id.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 struct Outcome {
     reason: Option<Reason>,
@@ -236,6 +289,10 @@ pub struct PolicyEngine {
     thresholds: ThresholdsConfig,
     /// `policy <version>; thresholds <version>`, recorded with every decision.
     pub policy_version: String,
+    /// SHA-256 of the canonical JSON of both configurations, recorded with
+    /// every decision. It identifies a configuration within this
+    /// implementation; the Python reference computes its own.
+    pub config_digest: String,
 }
 
 impl PolicyEngine {
@@ -251,10 +308,15 @@ impl PolicyEngine {
             "policy {}; thresholds {}",
             policy.version, thresholds.version
         );
+        let canonical = serde_json::to_vec(&serde_json::json!({
+            "policy": policy, "thresholds": thresholds,
+        }))
+        .map_err(|e| ConfigError(format!("cannot serialize the configuration: {e}")))?;
         Ok(Self {
             policy,
             thresholds,
             policy_version,
+            config_digest: crate::canonical::sha256_hex(&canonical),
         })
     }
 

@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::matching::{Direction, Metric};
 
@@ -67,7 +67,7 @@ impl Level {
 }
 
 /// Whether a level requires liveness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LivenessRequirement {
     /// Liveness is not checked.
@@ -77,7 +77,7 @@ pub enum LivenessRequirement {
 }
 
 /// Policy of one access level.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LevelPolicy {
     /// Operating point (thresholds file) used at this level.
@@ -90,7 +90,7 @@ pub struct LevelPolicy {
 }
 
 /// Policies of the three levels.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LevelsPolicy {
     /// Level 1.
@@ -114,7 +114,7 @@ impl LevelsPolicy {
 }
 
 /// Freshness of evidence.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EvidencePolicy {
     /// Oldest acceptable capture, in seconds.
@@ -124,7 +124,7 @@ pub struct EvidencePolicy {
 }
 
 /// Quality gate.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     missing_docs,
@@ -148,7 +148,7 @@ fn yes() -> bool {
 }
 
 /// Liveness threshold.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LivenessPolicy {
     /// Minimum liveness score, in (0, 1].
@@ -156,7 +156,7 @@ pub struct LivenessPolicy {
 }
 
 /// Lockout after repeated failures.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     missing_docs,
@@ -172,7 +172,7 @@ pub struct LockoutPolicy {
 }
 
 /// `config/policy.yaml`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     missing_docs,
@@ -231,7 +231,7 @@ impl PolicyConfig {
 }
 
 /// How far a technique's thresholds can be trusted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CalibrationStatus {
     /// Measured by the evaluation harness.
@@ -243,7 +243,7 @@ pub enum CalibrationStatus {
 }
 
 /// One threshold and, when measured, its error rates.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     missing_docs,
@@ -259,7 +259,7 @@ pub struct OperatingPoint {
 }
 
 /// Calibration of one technique (embedding model behind a detector).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     missing_docs,
@@ -322,7 +322,7 @@ impl TechniqueCalibration {
 }
 
 /// `config/thresholds.yaml`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
     missing_docs,
