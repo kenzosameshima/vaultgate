@@ -1,0 +1,487 @@
+//! Policy and threshold configuration, mirroring `config/policy.yaml` and
+//! `config/thresholds.yaml` and the Python reference's validation.
+//!
+//! Unknown keys are refused. Structural rules are checked on load: a score
+//! direction must match its metric, thresholds lie in the metric's range,
+//! uncalibrated techniques declare no operating point, and a higher level is
+//! never more permissive than a lower one (threshold, margin, liveness).
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Deserialize;
+
+use crate::matching::{Direction, Metric};
+
+/// A configuration that cannot be used; the engine refuses to start with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(pub String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+fn invalid(message: impl Into<String>) -> ConfigError {
+    ConfigError(message.into())
+}
+
+/// Vault clearance levels; values match `vaultgate.v1.AccessLevel`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// Level 1.
+    General = 1,
+    /// Level 2.
+    Director = 2,
+    /// Level 3.
+    Minister = 3,
+}
+
+impl Level {
+    /// All levels, lowest first.
+    pub const ALL: [Level; 3] = [Level::General, Level::Director, Level::Minister];
+
+    /// The level with this contract value, if it is one.
+    #[must_use]
+    pub fn from_value(value: i32) -> Option<Level> {
+        match value {
+            1 => Some(Level::General),
+            2 => Some(Level::Director),
+            3 => Some(Level::Minister),
+            _ => None,
+        }
+    }
+
+    /// The configuration key of the level.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Level::General => "general",
+            Level::Director => "director",
+            Level::Minister => "minister",
+        }
+    }
+}
+
+/// Whether a level requires liveness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LivenessRequirement {
+    /// Liveness is not checked.
+    Optional,
+    /// Liveness must be established.
+    Required,
+}
+
+/// Policy of one access level.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelPolicy {
+    /// Operating point (thresholds file) used at this level.
+    pub operating_point: String,
+    /// Minimum top-1/top-2 gap in 1:N, in the metric's units.
+    #[serde(default)]
+    pub min_margin: f64,
+    /// Liveness requirement.
+    pub liveness: LivenessRequirement,
+}
+
+/// Policies of the three levels.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelsPolicy {
+    /// Level 1.
+    pub general: LevelPolicy,
+    /// Level 2.
+    pub director: LevelPolicy,
+    /// Level 3.
+    pub minister: LevelPolicy,
+}
+
+impl LevelsPolicy {
+    /// The policy of `level`.
+    #[must_use]
+    pub fn for_level(&self, level: Level) -> &LevelPolicy {
+        match level {
+            Level::General => &self.general,
+            Level::Director => &self.director,
+            Level::Minister => &self.minister,
+        }
+    }
+}
+
+/// Freshness of evidence.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvidencePolicy {
+    /// Oldest acceptable capture, in seconds.
+    pub max_age_s: f64,
+    /// Tolerated capture time in the future, in seconds.
+    pub max_future_skew_s: f64,
+}
+
+/// Quality gate.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    missing_docs,
+    reason = "fields mirror config/policy.yaml, documented there"
+)]
+pub struct QualityPolicy {
+    pub min_sharpness: f64,
+    pub min_brightness: f64,
+    pub max_brightness: f64,
+    pub min_contrast: f64,
+    pub min_face_px: f64,
+    pub max_abs_yaw_deg: f64,
+    pub max_abs_pitch_deg: f64,
+    pub max_abs_roll_deg: f64,
+    #[serde(default = "yes")]
+    pub require_pose: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Liveness threshold.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LivenessPolicy {
+    /// Minimum liveness score, in (0, 1].
+    pub min_score: f64,
+}
+
+/// Lockout after repeated failures.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    missing_docs,
+    reason = "fields mirror config/policy.yaml, documented there"
+)]
+pub struct LockoutPolicy {
+    pub max_failures: u32,
+    pub window_s: f64,
+    pub base_lockout_s: f64,
+    pub backoff_factor: f64,
+    pub max_lockout_s: f64,
+    pub anonymous_max_failures: u32,
+}
+
+/// `config/policy.yaml`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    missing_docs,
+    reason = "fields mirror config/policy.yaml, documented there"
+)]
+pub struct PolicyConfig {
+    pub schema_version: u32,
+    pub version: String,
+    pub evidence: EvidencePolicy,
+    pub quality: QualityPolicy,
+    pub liveness: LivenessPolicy,
+    pub levels: LevelsPolicy,
+    pub lockout: LockoutPolicy,
+}
+
+impl PolicyConfig {
+    /// Structural rules that do not depend on the thresholds.
+    ///
+    /// # Errors
+    /// The first rule the configuration breaks.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.schema_version != 1 {
+            return Err(invalid("policy: unsupported schema_version"));
+        }
+        if self.version.is_empty() {
+            return Err(invalid("policy: version is empty"));
+        }
+        if self.quality.min_brightness >= self.quality.max_brightness {
+            return Err(invalid("min_brightness must be below max_brightness"));
+        }
+        if self.lockout.base_lockout_s > self.lockout.max_lockout_s {
+            return Err(invalid("base_lockout_s must not exceed max_lockout_s"));
+        }
+        for pair in Level::ALL.windows(2) {
+            let (low, high) = (pair[0], pair[1]);
+            let (lp, hp) = (self.levels.for_level(low), self.levels.for_level(high));
+            if hp.min_margin < lp.min_margin {
+                return Err(invalid(format!(
+                    "{} min_margin is smaller than {} min_margin",
+                    high.key(),
+                    low.key()
+                )));
+            }
+            if lp.liveness == LivenessRequirement::Required
+                && hp.liveness == LivenessRequirement::Optional
+            {
+                return Err(invalid(format!(
+                    "{} makes liveness optional although {} requires it",
+                    high.key(),
+                    low.key()
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// How far a technique's thresholds can be trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalibrationStatus {
+    /// Measured by the evaluation harness.
+    Calibrated,
+    /// External reference value.
+    Provisional,
+    /// No usable threshold: cannot grant access.
+    Uncalibrated,
+}
+
+/// One threshold and, when measured, its error rates.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    missing_docs,
+    reason = "fields mirror config/thresholds.yaml, documented there"
+)]
+pub struct OperatingPoint {
+    pub threshold: f64,
+    pub far: Option<f64>,
+    pub far_upper_95: Option<f64>,
+    pub frr: Option<f64>,
+    pub impostor_pairs: Option<u64>,
+    pub genuine_pairs: Option<u64>,
+}
+
+/// Calibration of one technique (embedding model behind a detector).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    missing_docs,
+    reason = "fields mirror config/thresholds.yaml, documented there"
+)]
+pub struct TechniqueCalibration {
+    pub model_id: String,
+    pub detector_id: String,
+    pub metric: Metric,
+    pub direction: Direction,
+    pub status: CalibrationStatus,
+    pub source: String,
+    #[serde(default)]
+    pub operating_points: BTreeMap<String, OperatingPoint>,
+}
+
+impl TechniqueCalibration {
+    /// `model with detector`, for messages.
+    #[must_use]
+    pub fn label(&self) -> String {
+        format!("{} with {}", self.model_id, self.detector_id)
+    }
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.direction != self.metric.direction() {
+            return Err(invalid(format!(
+                "{}: direction does not match {:?}",
+                self.label(),
+                self.metric
+            )));
+        }
+        let (low, high) = self.metric.valid_range();
+        for (name, point) in &self.operating_points {
+            if !(low..=high).contains(&point.threshold) {
+                return Err(invalid(format!(
+                    "{}: operating point {name} is outside the metric's range",
+                    self.label()
+                )));
+            }
+            if self.status == CalibrationStatus::Calibrated
+                && (point.far.is_none() || point.impostor_pairs.is_none())
+            {
+                return Err(invalid(format!(
+                    "{}: calibrated point {name} must report far and impostor_pairs",
+                    self.label()
+                )));
+            }
+        }
+        match (self.status, self.operating_points.is_empty()) {
+            (CalibrationStatus::Uncalibrated, false) => Err(invalid(format!(
+                "{}: uncalibrated techniques cannot declare operating points",
+                self.label()
+            ))),
+            (CalibrationStatus::Calibrated | CalibrationStatus::Provisional, true) => Err(invalid(
+                format!("{}: needs at least one operating point", self.label()),
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// `config/thresholds.yaml`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    missing_docs,
+    reason = "fields mirror config/thresholds.yaml, documented there"
+)]
+pub struct ThresholdsConfig {
+    pub schema_version: u32,
+    pub version: String,
+    pub techniques: Vec<TechniqueCalibration>,
+}
+
+impl ThresholdsConfig {
+    /// The calibration of `(model_id, detector_id)`, if any.
+    #[must_use]
+    pub fn technique(&self, model_id: &str, detector_id: &str) -> Option<&TechniqueCalibration> {
+        self.techniques
+            .iter()
+            .find(|t| t.model_id == model_id && t.detector_id == detector_id)
+    }
+
+    /// Structural rules of every technique.
+    ///
+    /// # Errors
+    /// The first rule the configuration breaks.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.schema_version != 1 {
+            return Err(invalid("thresholds: unsupported schema_version"));
+        }
+        for (n, technique) in self.techniques.iter().enumerate() {
+            technique.validate()?;
+            if self.techniques[..n]
+                .iter()
+                .any(|t| t.model_id == technique.model_id && t.detector_id == technique.detector_id)
+            {
+                return Err(invalid(format!(
+                    "duplicate calibration for {}",
+                    technique.label()
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Refuses thresholds that make a higher level more permissive than a lower one.
+///
+/// Levels whose operating point a technique lacks are skipped; the engine
+/// denies them at runtime.
+///
+/// # Errors
+/// The first technique and pair of levels that break the rule.
+pub fn check_level_coherence(
+    policy: &PolicyConfig,
+    thresholds: &ThresholdsConfig,
+) -> Result<(), ConfigError> {
+    for technique in &thresholds.techniques {
+        if technique.status == CalibrationStatus::Uncalibrated {
+            continue;
+        }
+        let resolved: Vec<(Level, f64)> = Level::ALL
+            .iter()
+            .filter_map(|&level| {
+                let name = &policy.levels.for_level(level).operating_point;
+                technique
+                    .operating_points
+                    .get(name)
+                    .map(|p| (level, p.threshold))
+            })
+            .collect();
+        let higher_is_stricter = technique.direction == Direction::HigherIsMoreSimilar;
+        for pair in resolved.windows(2) {
+            let ((low, low_value), (high, high_value)) = (pair[0], pair[1]);
+            let looser = if higher_is_stricter {
+                high_value < low_value
+            } else {
+                high_value > low_value
+            };
+            if looser {
+                return Err(invalid(format!(
+                    "{}: {} threshold {high_value} is more permissive than {} threshold {low_value}",
+                    technique.label(),
+                    high.key(),
+                    low.key()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test fixtures")]
+
+    use serde_json::{Value, json};
+
+    use super::{PolicyConfig, ThresholdsConfig, check_level_coherence};
+
+    fn policy(director_point: &str, director_liveness: &str) -> Value {
+        let level = |point: &str, liveness: &str| json!({"operating_point": point, "min_margin": 0.05, "liveness": liveness});
+        json!({
+            "schema_version": 1, "version": "p",
+            "evidence": {"max_age_s": 5, "max_future_skew_s": 1},
+            "quality": {"min_sharpness": 30, "min_brightness": 40, "max_brightness": 220,
+                        "min_contrast": 10, "min_face_px": 80, "max_abs_yaw_deg": 30,
+                        "max_abs_pitch_deg": 25, "max_abs_roll_deg": 20},
+            "liveness": {"min_score": 0.8},
+            "levels": {"general": level("low", "required"),
+                       "director": level(director_point, director_liveness),
+                       "minister": level("high", "required")},
+            "lockout": {"max_failures": 3, "window_s": 300, "base_lockout_s": 30,
+                        "backoff_factor": 2, "max_lockout_s": 3600, "anonymous_max_failures": 5}
+        })
+    }
+
+    fn thresholds(direction: &str) -> ThresholdsConfig {
+        serde_json::from_value(json!({
+            "schema_version": 1, "version": "t",
+            "techniques": [{
+                "model_id": "m", "detector_id": "d", "metric": "cosine_similarity",
+                "direction": direction, "status": "provisional", "source": "test",
+                "operating_points": {"low": {"threshold": 0.3}, "mid": {"threshold": 0.4},
+                                     "high": {"threshold": 0.5}}
+            }]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn coherent_configuration_is_accepted() {
+        let policy: PolicyConfig = serde_json::from_value(policy("mid", "required")).unwrap();
+        policy.validate().unwrap();
+        check_level_coherence(&policy, &thresholds("higher_is_more_similar")).unwrap();
+    }
+
+    #[test]
+    fn a_looser_threshold_at_a_higher_level_is_refused() {
+        let policy: PolicyConfig = serde_json::from_value(policy("high", "required")).unwrap();
+        let mut thresholds = thresholds("higher_is_more_similar");
+        let points = &mut thresholds.techniques[0].operating_points;
+        points.get_mut("high").unwrap().threshold = 0.2;
+        assert!(check_level_coherence(&policy, &thresholds).is_err());
+    }
+
+    #[test]
+    fn optional_liveness_above_a_required_level_is_refused() {
+        let policy: PolicyConfig = serde_json::from_value(policy("mid", "optional")).unwrap();
+        assert!(policy.validate().is_err());
+    }
+
+    #[test]
+    fn a_direction_that_contradicts_the_metric_is_refused() {
+        assert!(thresholds("lower_is_more_similar").validate().is_err());
+    }
+
+    #[test]
+    fn unknown_keys_are_refused() {
+        let mut value = policy("mid", "required");
+        value["surprise"] = json!(1);
+        assert!(serde_json::from_value::<PolicyConfig>(value).is_err());
+    }
+}
