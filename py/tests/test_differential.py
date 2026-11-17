@@ -19,6 +19,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from test_cli import ANA, REPO, STRANGER, FaceAtTheDoor, fake_pipeline
@@ -65,6 +67,18 @@ SCENARIO = [
     ("general", "ana", "ana"),
     ("general", None, "none"),
 ]
+
+
+@pytest.fixture
+def images(tmp_path: Path) -> Path:
+    """Textured stand-ins for photos; the fake pipeline finds one face in each."""
+    folder = tmp_path / "ana"
+    folder.mkdir()
+    rng = np.random.default_rng(3)
+    for n in range(2):
+        image = rng.integers(0, 256, (240, 320, 3), dtype=np.uint8)
+        cv2.imencode(".png", image)[1].tofile(folder / f"{n}.png")
+    return folder
 
 
 def options(home: Path) -> list[str]:
