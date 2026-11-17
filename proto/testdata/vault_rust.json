@@ -1,0 +1,123 @@
+{
+  "description": "Rows of a VaultGate database written by the Rust implementation, encrypted with the test key key_hex. The other implementation must decrypt the templates into `expect.users`, verify the audit chain (`expect.audit_records` intact records) and load the lockout state into `expect.lockouts`. Blobs are hex.",
+  "expect": {
+    "audit_records": 5,
+    "lockouts": [
+      {
+        "failures": [
+          "2026-11-16T12:00:00+00:00",
+          "2026-11-16T12:00:00+00:00"
+        ],
+        "locked_until": null,
+        "station_id": "door-1",
+        "strikes": 0,
+        "user_id": "minister"
+      }
+    ],
+    "users": [
+      {
+        "clearance": 1,
+        "templates": [
+          {
+            "detector_id": "toy_det",
+            "embeddings": [
+              [
+                1.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            ],
+            "model_id": "toy_model"
+          }
+        ],
+        "user_id": "ana"
+      },
+      {
+        "clearance": 3,
+        "templates": [
+          {
+            "detector_id": "toy_det",
+            "embeddings": [
+              [
+                0.0,
+                0.0,
+                1.0,
+                0.0
+              ]
+            ],
+            "model_id": "toy_model"
+          }
+        ],
+        "user_id": "minister"
+      }
+    ]
+  },
+  "key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "tables": {
+    "audit": [
+      {
+        "hash": "b65b35c71c62c0b95f34d9d36901817502047adac21cf6d1dfff599a559b4472",
+        "record": "{\"event\":{\"at\":\"1970-01-01T00:00:00+00:00\",\"clearance\":1,\"detector_id\":\"toy_det\",\"kind\":\"enrolment\",\"model_id\":\"toy_model\",\"templates\":1,\"user_id\":\"ana\"},\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":1}",
+        "seq": 1
+      },
+      {
+        "hash": "093832e81a3bc7620ee30b5da4e722be324b2f9040b06d8141f5602666116bab",
+        "record": "{\"event\":{\"at\":\"1970-01-01T00:00:00+00:00\",\"clearance\":3,\"detector_id\":\"toy_det\",\"kind\":\"enrolment\",\"model_id\":\"toy_model\",\"templates\":1,\"user_id\":\"minister\"},\"prev\":\"b65b35c71c62c0b95f34d9d36901817502047adac21cf6d1dfff599a559b4472\",\"seq\":2}",
+        "seq": 2
+      },
+      {
+        "hash": "c46d7d0537f9ad23c80353401d45f4d47d8db2df7aef9cb15ec1ff09b0095f88",
+        "record": "{\"event\":{\"claimed_user_id\":\"minister\",\"config_digest\":\"62a2cba7f19859543f6b6558309fbaa538867b8b8d7baf95519fca27edad44c9\",\"decided_at\":\"2026-11-16T12:00:00+00:00\",\"detail\":\"below threshold\",\"detector_id\":\"toy_det\",\"effective_level\":null,\"granted\":false,\"kind\":\"decision\",\"matched_user_id\":\"\",\"metric\":\"cosine_similarity\",\"model_id\":\"toy_model\",\"model_version\":\"1\",\"policy_version\":\"policy p.1; thresholds t.1\",\"reason\":\"NO_MATCH\",\"request_id\":\"req-1\",\"requested_level\":3,\"score\":0.0,\"station_id\":\"door-1\",\"threshold\":0.95},\"prev\":\"093832e81a3bc7620ee30b5da4e722be324b2f9040b06d8141f5602666116bab\",\"seq\":3}",
+        "seq": 3
+      },
+      {
+        "hash": "a545b94abf6c2476cb3bb74f6fcfd708b4dc3dc8c5b5c221d88313f6911b6f37",
+        "record": "{\"event\":{\"claimed_user_id\":\"minister\",\"config_digest\":\"62a2cba7f19859543f6b6558309fbaa538867b8b8d7baf95519fca27edad44c9\",\"decided_at\":\"2026-11-16T12:00:00+00:00\",\"detail\":\"below threshold\",\"detector_id\":\"toy_det\",\"effective_level\":null,\"granted\":false,\"kind\":\"decision\",\"matched_user_id\":\"\",\"metric\":\"cosine_similarity\",\"model_id\":\"toy_model\",\"model_version\":\"1\",\"policy_version\":\"policy p.1; thresholds t.1\",\"reason\":\"NO_MATCH\",\"request_id\":\"req-1\",\"requested_level\":3,\"score\":0.0,\"station_id\":\"door-1\",\"threshold\":0.95},\"prev\":\"c46d7d0537f9ad23c80353401d45f4d47d8db2df7aef9cb15ec1ff09b0095f88\",\"seq\":4}",
+        "seq": 4
+      },
+      {
+        "hash": "477159c2305b0aa593123be503f31973593db4204f5fb2177dc743361242c8de",
+        "record": "{\"event\":{\"claimed_user_id\":null,\"config_digest\":\"62a2cba7f19859543f6b6558309fbaa538867b8b8d7baf95519fca27edad44c9\",\"decided_at\":\"2026-11-16T12:00:00+00:00\",\"detail\":\"\",\"detector_id\":\"toy_det\",\"effective_level\":1,\"granted\":true,\"kind\":\"decision\",\"matched_user_id\":\"ana\",\"metric\":\"cosine_similarity\",\"model_id\":\"toy_model\",\"model_version\":\"1\",\"policy_version\":\"policy p.1; thresholds t.1\",\"reason\":\"GRANTED\",\"request_id\":\"req-1\",\"requested_level\":1,\"score\":1.0,\"station_id\":\"door-1\",\"threshold\":0.8},\"prev\":\"a545b94abf6c2476cb3bb74f6fcfd708b4dc3dc8c5b5c221d88313f6911b6f37\",\"seq\":5}",
+        "seq": 5
+      }
+    ],
+    "lockouts": [
+      {
+        "state": "{\"failures\":[\"2026-11-16T12:00:00+00:00\",\"2026-11-16T12:00:00+00:00\"],\"locked_until\":null,\"strikes\":0}",
+        "station_id": "door-1",
+        "user_id": "minister"
+      }
+    ],
+    "templates": [
+      {
+        "ciphertext": "4e81435b045c9578d921f8cff7712433c049ec46fc79698a5e16a624cdf587fb",
+        "detector_id": "toy_det",
+        "id": 1,
+        "key_version": 1,
+        "model_id": "toy_model",
+        "nonce": "3216724b37b7ced614a8856f",
+        "user_id": "ana"
+      },
+      {
+        "ciphertext": "698470d9ac348e06019fdb4769978331ccf26e02f296bee4cf2ae70824b405bc",
+        "detector_id": "toy_det",
+        "id": 2,
+        "key_version": 1,
+        "model_id": "toy_model",
+        "nonce": "00612a77c13ca1d1caadcbbb",
+        "user_id": "minister"
+      }
+    ],
+    "users": [
+      {
+        "clearance": 1,
+        "user_id": "ana"
+      },
+      {
+        "clearance": 3,
+        "user_id": "minister"
+      }
+    ]
+  }
+}
