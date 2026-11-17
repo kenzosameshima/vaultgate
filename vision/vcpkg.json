@@ -5,6 +5,26 @@
   "description": "VaultGate vision service",
   "license": "Apache-2.0",
   "dependencies": [
-    "gtest"
+    "gtest",
+    "nlohmann-json",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "calib3d",
+        "dnn",
+        "jpeg",
+        "png",
+        {
+          "name": "msmf",
+          "platform": "windows & !uwp & !mingw"
+        },
+        {
+          "name": "v4l",
+          "platform": "linux"
+        }
+      ]
+    },
+    "picosha2"
   ]
 }
