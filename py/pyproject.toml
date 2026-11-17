@@ -26,6 +26,9 @@ dependencies = [
     "pyyaml>=6.0.3",
 ]
 
+[project.scripts]
+vaultgate = "vaultgate.cli:main"
+
 [project.urls]
 Repository = "https://github.com/kenzosameshima/vaultgate"
 
