@@ -367,6 +367,32 @@ impl ThresholdsConfig {
     }
 }
 
+fn load<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Result<T, ConfigError> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| invalid(format!("cannot read {}: {e}", path.display())))?;
+    serde_yaml_ng::from_str(&text).map_err(|e| invalid(format!("{}: {e}", path.display())))
+}
+
+/// Reads and validates `config/policy.yaml`; unknown keys are errors.
+///
+/// # Errors
+/// The file is unreadable, malformed or breaks a rule.
+pub fn load_policy(path: &std::path::Path) -> Result<PolicyConfig, ConfigError> {
+    let policy: PolicyConfig = load(path)?;
+    policy.validate()?;
+    Ok(policy)
+}
+
+/// Reads and validates `config/thresholds.yaml`; unknown keys are errors.
+///
+/// # Errors
+/// The file is unreadable, malformed or breaks a rule.
+pub fn load_thresholds(path: &std::path::Path) -> Result<ThresholdsConfig, ConfigError> {
+    let thresholds: ThresholdsConfig = load(path)?;
+    thresholds.validate()?;
+    Ok(thresholds)
+}
+
 /// Refuses thresholds that make a higher level more permissive than a lower one.
 ///
 /// Levels whose operating point a technique lacks are skipped; the engine
@@ -476,6 +502,15 @@ mod tests {
     #[test]
     fn a_direction_that_contradicts_the_metric_is_refused() {
         assert!(thresholds("lower_is_more_similar").validate().is_err());
+    }
+
+    #[test]
+    fn the_shipped_files_load_and_are_coherent() {
+        let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
+        let policy = super::load_policy(&config.join("policy.yaml")).unwrap();
+        let thresholds = super::load_thresholds(&config.join("thresholds.yaml")).unwrap();
+        check_level_coherence(&policy, &thresholds).unwrap();
+        assert_eq!(policy.levels.minister.operating_point, "reference");
     }
 
     #[test]
