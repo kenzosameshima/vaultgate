@@ -9,25 +9,62 @@
 #   provisional   external reference value, not measured here yet
 #   uncalibrated  no usable threshold: the technique cannot grant access
 #
+# Measured points come from `uv run tasks.py eval` (docs/metrics.md) and are
+# copied here by hand, at full precision, after review. far_upper_95 is the
+# Wilson 95% upper bound of the FAR.
+#
 # Bump `version` on every change; decisions record it.
 schema_version: 1
-version: "2026.11-provisional.1"
+version: "2026.11-lfw.1"
 techniques:
   - model_id: sface_2021dec
     detector_id: yunet_2023mar
     metric: cosine_similarity
     direction: higher_is_more_similar
-    status: provisional
+    status: calibrated
     source: >-
-      Cosine threshold 0.363 published with OpenCV's SFace face recognition
-      sample (chosen on LFW). Not yet measured by this project's harness.
+      Measured on LFW View 2 (pairs.txt: 3000 genuine and 3000 impostor pairs,
+      every image with a face). `reference` is the cosine threshold published
+      with OpenCV's SFace sample, kept and measured because it is stricter than
+      far_1e-3. LFW cannot support targets below 1e-3 (rule of three).
     operating_points:
       reference:
         threshold: 0.363
+        far: 0.000667
+        far_upper_95: 0.00243
+        frr: 0.01667
+        impostor_pairs: 3000
+        genuine_pairs: 3000
+      far_1e-3:
+        threshold: 0.3520250645038785
+        far: 0.001
+        far_upper_95: 0.00294
+        frr: 0.014
+        impostor_pairs: 3000
+        genuine_pairs: 3000
+      far_1e-2:
+        threshold: 0.29195061693878827
+        far: 0.01
+        far_upper_95: 0.01424
+        frr: 0.00833
+        impostor_pairs: 3000
+        genuine_pairs: 3000
 
   - model_id: lbph_r1_n8_g8x8_s96
     detector_id: haar_frontalface_default
     metric: chi_square_distance
     direction: lower_is_more_similar
-    status: uncalibrated
-    source: Awaiting the evaluation harness.
+    status: calibrated
+    source: >-
+      Measured on LFW View 2; 109 pairs had no Haar detection at the image
+      centre, leaving 2951 genuine and 2940 impostor pairs, too few for
+      far_1e-3. The only point is far_1e-2, at an FRR of 87%: no access level
+      uses it, so the classic baseline cannot grant access.
+    operating_points:
+      far_1e-2:
+        threshold: 26.488939144869452
+        far: 0.00986
+        far_upper_95: 0.01413
+        frr: 0.8675
+        impostor_pairs: 2940
+        genuine_pairs: 2951
