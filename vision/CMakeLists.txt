@@ -23,7 +23,9 @@ add_library(vaultgate::vision ALIAS vaultgate_vision)
 target_include_directories(vaultgate_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(vaultgate_vision PUBLIC cxx_std_20)
 target_compile_definitions(vaultgate_vision PRIVATE VAULTGATE_VISION_VERSION="${PROJECT_VERSION}")
-target_include_directories(vaultgate_vision PRIVATE ${PICOSHA2_INCLUDE_DIRS})
+# picosha2 is a header-only port with no imported target; SYSTEM keeps our strict
+# warnings (and -Werror) away from its headers, as imported targets already get.
+target_include_directories(vaultgate_vision SYSTEM PRIVATE ${PICOSHA2_INCLUDE_DIRS})
 target_link_libraries(vaultgate_vision PUBLIC opencv_core opencv_imgproc opencv_calib3d opencv_dnn
                                               opencv_objdetect)
 
