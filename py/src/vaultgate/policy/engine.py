@@ -40,6 +40,7 @@ from vaultgate.policy.config import (
     LevelPolicy,
     LivenessRequirement,
     PolicyConfig,
+    QualityPolicy,
     check_level_coherence,
 )
 from vaultgate.policy.decision import Decision, Reason
@@ -187,28 +188,9 @@ class PolicyEngine:
     def _quality_gate(self, evidence: evidence_pb2.VisionEvidence) -> None:
         if not evidence.HasField("quality"):
             _deny(Reason.LOW_QUALITY, "no quality metrics")
-        q, gate = evidence.quality, self._policy.quality
-        problems = [
-            (_below(q.sharpness, gate.min_sharpness), f"blurred (sharpness {q.sharpness:.1f})"),
-            (
-                not gate.min_brightness <= q.brightness <= gate.max_brightness,
-                f"badly exposed (brightness {q.brightness:.1f})",
-            ),
-            (_below(q.contrast, gate.min_contrast), f"low contrast ({q.contrast:.1f})"),
-            (_below(q.face_size_px, gate.min_face_px), f"face too small ({q.face_size_px:.0f} px)"),
-        ]
-        for name, angle, limit in (
-            ("yaw", q.yaw_deg, gate.max_abs_yaw_deg),
-            ("pitch", q.pitch_deg, gate.max_abs_pitch_deg),
-            ("roll", q.roll_deg, gate.max_abs_roll_deg),
-        ):
-            if not math.isfinite(angle):
-                problems.append((gate.require_pose, f"{name} unknown"))
-            else:
-                problems.append((abs(angle) > limit, f"{name} {angle:.1f} deg exceeds {limit}"))
-        for failed, detail in problems:
-            if failed:
-                _deny(Reason.LOW_QUALITY, detail)
+        problem = quality_problem(evidence.quality, self._policy.quality)
+        if problem is not None:
+            _deny(Reason.LOW_QUALITY, problem)
 
     def _liveness_gate(self, evidence: evidence_pb2.VisionEvidence, level: LevelPolicy) -> None:
         if level.liveness is LivenessRequirement.OPTIONAL:
@@ -314,6 +296,32 @@ class PolicyEngine:
 
 
 # --- stateless gates ------------------------------------------------------------------
+
+
+def quality_problem(q: evidence_pb2.QualityMetrics, gate: QualityPolicy) -> str | None:
+    """The first reason ``q`` fails the quality gate, or ``None`` if it passes.
+
+    Shared by the policy and by enrolment, so templates meet the same bar as probes.
+    """
+    problems = [
+        (_below(q.sharpness, gate.min_sharpness), f"blurred (sharpness {q.sharpness:.1f})"),
+        (
+            not gate.min_brightness <= q.brightness <= gate.max_brightness,
+            f"badly exposed (brightness {q.brightness:.1f})",
+        ),
+        (_below(q.contrast, gate.min_contrast), f"low contrast ({q.contrast:.1f})"),
+        (_below(q.face_size_px, gate.min_face_px), f"face too small ({q.face_size_px:.0f} px)"),
+    ]
+    for name, angle, limit in (
+        ("yaw", q.yaw_deg, gate.max_abs_yaw_deg),
+        ("pitch", q.pitch_deg, gate.max_abs_pitch_deg),
+        ("roll", q.roll_deg, gate.max_abs_roll_deg),
+    ):
+        if not math.isfinite(angle):
+            problems.append((gate.require_pose, f"{name} unknown"))
+        else:
+            problems.append((abs(angle) > limit, f"{name} {angle:.1f} deg exceeds {limit}"))
+    return next((detail for failed, detail in problems if failed), None)
 
 
 def _requested_level(request: auth_pb2.AuthRequest) -> Level:
