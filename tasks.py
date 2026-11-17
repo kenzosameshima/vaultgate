@@ -2,7 +2,7 @@
 
 Run from the repository root:
 
-    uv run tasks.py setup          install the Python environment and the git hooks
+    uv run tasks.py setup          install the Python environment, models, vault key and git hooks
     uv run tasks.py proto          regenerate the Python bindings of the protobuf contract
     uv run tasks.py fetch-models   download and verify the pinned model weights
     uv run tasks.py lint           every pre-commit hook on all files, plus cargo clippy
@@ -217,6 +217,8 @@ def task_setup(_: argparse.Namespace) -> list[str]:
     run(["uv", "sync", "--locked"])
     generate_proto()
     fetch_models()
+    log("creating the template key and database in data/ (existing ones are kept)")
+    run(uv_run("vaultgate", "init"))
     log("installing git hooks")
     install_git_hooks()
     log("optional toolchains")
