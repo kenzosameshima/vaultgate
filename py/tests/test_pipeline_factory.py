@@ -11,6 +11,7 @@ from vaultgate.model_store import ModelStore
 from vaultgate.pipeline.config import load_pipeline_config
 from vaultgate.pipeline.factory import build_frame_source, build_pipeline, check_calibration
 from vaultgate.pipeline.thresholds import CalibrationStatus, load_thresholds
+from vaultgate.policy.config import Level, load_policy
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 BLANK = np.full((240, 320, 3), 127, dtype=np.uint8)
@@ -22,17 +23,24 @@ def test_classic_pipeline_needs_no_downloaded_models() -> None:
     assert pipe.model_id == "lbph_r1_n8_g8x8_s96"
 
 
-def test_classic_pipeline_matches_its_committed_calibration_entry() -> None:
+def level_points() -> set[str]:
+    policy = load_policy(CONFIG / "policy.yaml")
+    return {policy.levels.for_level(level).operating_point for level in Level}
+
+
+def test_classic_pipeline_is_measured_but_serves_no_level() -> None:
     pipe = build_pipeline(load_pipeline_config(CONFIG / "pipeline.classic.yaml"), models=None)
     technique = check_calibration(pipe, load_thresholds(CONFIG / "thresholds.yaml"))
-    assert technique.status is CalibrationStatus.UNCALIBRATED
+    assert technique.status is CalibrationStatus.CALIBRATED
+    assert level_points().isdisjoint(technique.operating_points)
 
 
 @pytest.mark.models
-def test_modern_pipeline_matches_its_committed_calibration_entry(model_store: ModelStore) -> None:
+def test_modern_pipeline_is_measured_for_every_level(model_store: ModelStore) -> None:
     pipe = build_pipeline(load_pipeline_config(CONFIG / "pipeline.yaml"), model_store)
     technique = check_calibration(pipe, load_thresholds(CONFIG / "thresholds.yaml"))
-    assert technique.status is CalibrationStatus.PROVISIONAL
+    assert technique.status is CalibrationStatus.CALIBRATED
+    assert level_points() <= set(technique.operating_points)
     assert technique.threshold("reference").value == pytest.approx(0.363)
 
 

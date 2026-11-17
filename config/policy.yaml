@@ -11,8 +11,11 @@ evidence:
   max_age_s: 5
   max_future_skew_s: 1
 
-# Initial gate values; the synthetic stress evaluation (blur, low light,
-# occlusion, rotation) will tune them.
+# Initial gate values, measured but not retuned by the LFW stress evaluation
+# (docs/metrics.md): they reject about 11% of clean LFW probes (mostly yaw) and
+# blur long before the matcher degrades, while no stress condition raised the
+# matcher's FAR. Sharpness depends on resolution and compression, so they are
+# retuned on captures from the door camera, not on web photos.
 quality:
   min_sharpness: 30
   min_brightness: 40
@@ -27,10 +30,11 @@ quality:
 liveness:
   min_score: 0.8
 
-# Every level points at the only threshold available today (the provisional
-# SFace reference). The evaluation harness will add measured operating points
-# (for example far_1e-2, far_1e-3, far_1e-4) for stricter levels. Until real
-# liveness lands, levels 2 and 3 deny: the stub never establishes liveness.
+# Every level uses the strictest measured operating point: SFace `reference`
+# (FAR 0.067% on LFW, 95% upper bound 0.24%). far_1e-3 is measured too but is
+# more permissive, and LFW cannot support stricter targets for the higher
+# levels (docs/adr/0008). Until real liveness lands, levels 2 and 3 deny: the
+# stub never establishes liveness.
 levels:
   general:
     operating_point: reference
