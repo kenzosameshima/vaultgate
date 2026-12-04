@@ -13,8 +13,9 @@ tooling.
 > policy, the encrypted template vault, the audit chain, the `vaultgate` CLI
 > and the LFW evaluation. Phase 2 ported the decision core to Rust
 > (`vaultgate-core`), proven equivalent to the Python reference. Phase 3, the
-> C++ vision service, is in progress: the pipeline is ported, the gRPC service
-> is not yet. Nothing below is claimed to work until the roadmap marks it done.
+> C++ vision service, is in progress: the pipeline and the gRPC service are
+> ported and match the Python reference on LFW ([`docs/parity.md`](docs/parity.md));
+> the Python service is still the default. Nothing below is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -259,6 +260,19 @@ echo its nonce and station, and turns every failure into a typed error that
 the policy maps to a denial. See [`proto/README.md`](proto/README.md) for the
 contract rules.
 
+The C++ service, `vaultgate-vision`, serves the same contract over the C++
+port of the pipeline (modern profile only, no synthetic source). Build it with
+`uv run tasks.py build-vision`; it reads the same configuration, refuses any
+host that is not a literal loopback address, and prints the same `listening`
+line as the Python service:
+
+```bash
+vision/build/windows-msvc/Release/vaultgate-vision.exe --config config/pipeline.yaml --port 50051
+```
+
+`uv run tasks.py parity` runs both pipelines over the LFW pairs and writes
+[`docs/parity.md`](docs/parity.md).
+
 ## Roadmap
 
 - **Phase 1: foundation and reference pipeline**
@@ -276,7 +290,7 @@ contract rules.
   - [x] Pipeline in C++: acquisition, preprocessing, YuNet, alignment, SFace, quality and the
         orchestrator, read from the same YAML and checked against shared vectors
         (modern profile only; [ADR 0011](docs/adr/0011-the-cpp-vision-service-runs-the-modern-profile-only.md))
-  - [ ] gRPC `VisionService` in C++ and embedding parity with the Python pipeline on LFW
+  - [x] gRPC `VisionService` in C++ and embedding parity with the Python pipeline on LFW
   - [ ] C++ service as the default, with an end-to-end differential test
 - **Phase 4:** real liveness detection, admin panel, PDF/CSV reports
 - **Phase 5:** hardening, end-to-end latency benchmarks, failure behaviour, v1.0
