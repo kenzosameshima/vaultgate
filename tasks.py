@@ -301,7 +301,17 @@ def task_test(args: argparse.Namespace) -> list[str]:
             )
     if "cpp" in selected:
         log("C++ build and tests")
-        notes.append(build_vision(strict=strict, run_tests=True))
+        note = build_vision(strict=strict, run_tests=True)
+        notes.append(note)
+        if note is None:
+            # The build produced vaultgate-vision; check it against the Python client.
+            log("contract test: the Python client against the C++ vision service")
+            generate_proto()
+            env = {"VAULTGATE_REQUIRE_VISION": "1"} if strict else None
+            run(
+                uv_run("pytest", "py/tests/test_vision_service_cpp.py", "-p", "no:cacheprovider"),
+                env=env,
+            )
     return [note for note in notes if note]
 
 
