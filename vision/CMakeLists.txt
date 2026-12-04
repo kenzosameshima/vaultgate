@@ -15,7 +15,9 @@ option(VAULTGATE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(VAULTGATE_ENABLE_CLANG_TIDY "Run clang-tidy on the library sources" OFF)
 
 # --- library ------------------------------------------------------------------
-find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc calib3d dnn objdetect)
+find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio photo calib3d dnn
+                                                  objdetect)
+find_package(yaml-cpp CONFIG REQUIRED)
 find_path(PICOSHA2_INCLUDE_DIRS "picosha2.h" REQUIRED)
 
 add_library(vaultgate_vision src/version.cpp src/geometry.cpp src/models.cpp)
@@ -26,8 +28,10 @@ target_compile_definitions(vaultgate_vision PRIVATE VAULTGATE_VISION_VERSION="${
 # picosha2 is a header-only port with no imported target; SYSTEM keeps our strict
 # warnings (and -Werror) away from its headers, as imported targets already get.
 target_include_directories(vaultgate_vision SYSTEM PRIVATE ${PICOSHA2_INCLUDE_DIRS})
-target_link_libraries(vaultgate_vision PUBLIC opencv_core opencv_imgproc opencv_calib3d opencv_dnn
-                                              opencv_objdetect)
+target_link_libraries(
+  vaultgate_vision PUBLIC opencv_core opencv_imgproc opencv_imgcodecs opencv_videoio opencv_photo
+                          opencv_calib3d opencv_dnn opencv_objdetect)
+target_link_libraries(vaultgate_vision PRIVATE yaml-cpp::yaml-cpp)
 
 if(MSVC)
   target_compile_options(vaultgate_vision PRIVATE /W4 /permissive- /utf-8
