@@ -20,7 +20,7 @@ find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio ph
 find_package(yaml-cpp CONFIG REQUIRED)
 find_path(PICOSHA2_INCLUDE_DIRS "picosha2.h" REQUIRED)
 
-add_library(vaultgate_vision src/version.cpp src/geometry.cpp src/models.cpp src/preprocessing.cpp src/acquisition.cpp)
+add_library(vaultgate_vision src/version.cpp src/geometry.cpp src/models.cpp src/preprocessing.cpp src/acquisition.cpp src/face_pipeline.cpp)
 add_library(vaultgate::vision ALIAS vaultgate_vision)
 target_include_directories(vaultgate_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(vaultgate_vision PUBLIC cxx_std_20)
@@ -52,7 +52,7 @@ if(VAULTGATE_BUILD_TESTS)
   enable_testing()
   find_package(GTest CONFIG REQUIRED)
   find_package(nlohmann_json CONFIG REQUIRED)
-  add_executable(vaultgate_vision_tests tests/version_test.cpp tests/pipeline_test.cpp tests/preprocessing_test.cpp tests/acquisition_test.cpp)
+  add_executable(vaultgate_vision_tests tests/version_test.cpp tests/pipeline_test.cpp tests/preprocessing_test.cpp tests/acquisition_test.cpp tests/face_pipeline_test.cpp)
   target_link_libraries(vaultgate_vision_tests PRIVATE vaultgate::vision GTest::gtest_main
                                                        nlohmann_json::nlohmann_json)
   # The tests read the shared vectors and the pinned models from the repository.
