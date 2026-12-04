@@ -25,6 +25,7 @@
         }
       ]
     },
-    "picosha2"
+    "picosha2",
+    "yaml-cpp"
   ]
 }
