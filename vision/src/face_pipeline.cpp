@@ -51,6 +51,29 @@ FaceAnalysis FacePipeline::analyze(const Frame& frame) const {
   return analysis;
 }
 
+std::optional<std::pair<std::vector<float>, Detection>> FacePipeline::embed_subject(
+    const cv::Mat& image) const {
+  const cv::Mat prepared = parts_.frame_steps.apply(image);
+  const double cx = image.cols / 2.0;
+  const double cy = image.rows / 2.0;
+  std::optional<Detection> subject;
+  for (const Detection& d : parts_.detector->detect(prepared)) {
+    const bool central = d.box.x <= cx && cx <= d.box.x + d.box.width && d.box.y <= cy &&
+                         cy <= d.box.y + d.box.height;
+    // The first of equally large faces wins, as Python's max() does.
+    if (central &&
+        (!subject || d.box.width * d.box.height > subject->box.width * subject->box.height)) {
+      subject = d;
+    }
+  }
+  if (!subject) {
+    return std::nullopt;
+  }
+  FaceCrop crop = parts_.aligner.align(prepared, *subject);
+  crop.image = parts_.face_steps.apply(crop.image);
+  return std::make_pair(parts_.embedder->embed(crop), *subject);
+}
+
 std::string FacePipeline::detector_id() const { return parts_.detector->detector_id(); }
 std::string FacePipeline::model_id() const { return parts_.embedder->model_id(); }
 std::string FacePipeline::model_version() const { return parts_.embedder->model_version(); }

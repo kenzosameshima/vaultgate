@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -114,6 +115,12 @@ class FacePipeline {
   explicit FacePipeline(FacePipelineParts parts);
 
   [[nodiscard]] FaceAnalysis analyze(const Frame& frame) const;
+
+  // The embedding of the largest face whose box contains the image centre, or nothing; for
+  // evaluation datasets only. Datasets such as LFW are cropped around one subject but often
+  // show other people behind them, which analyze() would refuse.
+  [[nodiscard]] std::optional<std::pair<std::vector<float>, Detection>> embed_subject(
+      const cv::Mat& image) const;
 
   [[nodiscard]] std::string detector_id() const;
   [[nodiscard]] std::string model_id() const;
