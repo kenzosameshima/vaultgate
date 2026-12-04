@@ -14,31 +14,14 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
 
+#include "support.hpp"
+
 namespace vv = vaultgate::vision;
 using nlohmann::json;
+using vv::testing::kRepo;
+using vv::testing::pattern;
 
 namespace {
-
-const std::filesystem::path kRepo = VAULTGATE_REPO_ROOT;
-
-json load_json(const std::filesystem::path& path) {
-  std::ifstream stream(path);
-  return json::parse(stream);
-}
-
-// The documented procedural image of the vectors.
-cv::Mat pattern(int width, int height, int seed) {
-  cv::Mat image(height, width, CV_8UC3);
-  for (int y = 0; y < height; ++y) {
-    for (int x = 0; x < width; ++x) {
-      image.at<cv::Vec3b>(y, x) =
-          cv::Vec3b(static_cast<uchar>((7 * x + 13 * y + seed) % 256),
-                    static_cast<uchar>((3 * x + 5 * y + (x * y) % 17 + seed) % 256),
-                    static_cast<uchar>((x + 2 * y + 3 * seed) % 256));
-    }
-  }
-  return image;
-}
 
 vv::Detection detection_of(const json& c) {
   vv::Detection d{{c["box"][0], c["box"][1], c["box"][2], c["box"][3]}, 0.9, std::nullopt};
@@ -62,7 +45,7 @@ void expect_close(const json& expected, double actual, double tolerance, const s
 }
 
 TEST(VisionVectors, QualityPoseAndAlignmentMatchThePythonReference) {
-  const json document = load_json(kRepo / "proto" / "testdata" / "vision.json");
+  const json document = vv::testing::vision_vectors();
   ASSERT_GE(document["cases"].size(), 10U);
   for (const json& c : document["cases"]) {
     const std::string name = c["name"];
