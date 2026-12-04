@@ -182,6 +182,30 @@ TEST(FacePipeline, LivenessDefaultsToTheStubThatNeverClaimsIt) {
   EXPECT_EQ(checked->liveness_checks, 1);
 }
 
+TEST(FacePipeline, TheSubjectIsTheLargestFaceAtTheImageCentre) {
+  auto seen = std::make_shared<Seen>();
+  const vv::Detection small_centre = face_at(140, 100, 60);  // contains (160, 120)
+  const vv::Detection large_centre = face_at(100, 60, 112);  // contains (160, 120)
+  const vv::Detection larger_aside = face_at(200, 10, 118);  // does not
+  auto p = pipeline(seen, {small_centre, larger_aside, large_centre});
+
+  const auto subject = p.embed_subject(pattern(320, 240, 1));
+
+  ASSERT_TRUE(subject.has_value());
+  EXPECT_DOUBLE_EQ(subject->second.box.x, 100.0);
+  EXPECT_DOUBLE_EQ(subject->second.box.width, 112.0);
+  EXPECT_EQ(subject->first, (std::vector<float>{0.25F, -0.5F, 1.0F}));
+  ASSERT_EQ(seen->embedder_inputs.size(), 1U);
+  EXPECT_TRUE(seen->embedder_inputs[0].aligned);
+}
+
+TEST(FacePipeline, NoFaceAtTheCentreMeansNoSubject) {
+  auto seen = std::make_shared<Seen>();
+  auto p = pipeline(seen, {face_at(0, 0, 50), face_at(250, 170, 60)});
+  EXPECT_FALSE(p.embed_subject(pattern(320, 240, 1)).has_value());
+  EXPECT_TRUE(seen->embedder_inputs.empty());
+}
+
 TEST(FacePipeline, ADetectorAndAnEmbedderAreRequired) {
   auto seen = std::make_shared<Seen>();
   const auto without_detector = [&seen] {
