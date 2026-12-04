@@ -201,6 +201,14 @@ def build_vision(*, strict: bool, run_tests: bool) -> str | None:
     if binary_cache := os.environ.get("VCPKG_DEFAULT_BINARY_CACHE"):
         Path(binary_cache).mkdir(parents=True, exist_ok=True)
     configure: list[str | Path] = [cmake, "--preset", CMAKE_PRESET]
+    if os.name == "nt":
+        # gRPC's generated sources nest deep enough to pass MAX_PATH under the build
+        # tree, and cl.exe cannot open them even with long paths enabled: build the
+        # vcpkg ports under a short root instead.
+        buildtrees = os.environ.get("VAULTGATE_VCPKG_BUILDTREES") or str(
+            Path(os.environ.get("LOCALAPPDATA", Path.home())) / "vg-bt"
+        )
+        configure.append(f"-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root={buildtrees}")
     if os.environ.get("VAULTGATE_CLANG_TIDY") == "1":
         configure.append("-DVAULTGATE_ENABLE_CLANG_TIDY=ON")
     run(configure, cwd=VISION, env=env)
