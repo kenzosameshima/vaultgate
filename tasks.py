@@ -202,6 +202,9 @@ def build_vision(*, strict: bool, run_tests: bool) -> str | None:
     if binary_cache := os.environ.get("VCPKG_DEFAULT_BINARY_CACHE"):
         Path(binary_cache).mkdir(parents=True, exist_ok=True)
     configure: list[str | Path] = [cmake, "--preset", CMAKE_PRESET]
+    # Port build trees are only needed while a port builds; dropping them keeps the
+    # gRPC and OpenCV builds within a CI runner's disk.
+    install_options = ["--clean-after-build"]
     if os.name == "nt":
         # gRPC's generated sources nest deep enough to pass MAX_PATH under the build
         # tree, and cl.exe cannot open them even with long paths enabled: build the
@@ -209,7 +212,12 @@ def build_vision(*, strict: bool, run_tests: bool) -> str | None:
         buildtrees = os.environ.get("VAULTGATE_VCPKG_BUILDTREES") or str(
             Path(os.environ.get("LOCALAPPDATA", Path.home())) / "vg-bt"
         )
-        configure.append(f"-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root={buildtrees}")
+        install_options.append(f"--x-buildtrees-root={buildtrees}")
+    configure.append(f"-DVCPKG_INSTALL_OPTIONS={';'.join(install_options)}")
+    if triplet := os.environ.get("VAULTGATE_VCPKG_TRIPLET"):
+        # CI builds the ports for Release only (x64-*-release), which halves their
+        # build time and disk; the project itself only builds Release-type configs.
+        configure += [f"-DVCPKG_TARGET_TRIPLET={triplet}", f"-DVCPKG_HOST_TRIPLET={triplet}"]
     if os.environ.get("VAULTGATE_CLANG_TIDY") == "1":
         configure.append("-DVAULTGATE_ENABLE_CLANG_TIDY=ON")
     run(configure, cwd=VISION, env=env)
