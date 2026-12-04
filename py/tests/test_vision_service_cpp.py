@@ -1,0 +1,202 @@
+"""The C++ vision service (`vaultgate-vision`) honours the same contract as the Python one.
+
+The Python ``VisionClient`` talks to the binary as a black box, over loopback, with
+the real pipeline on a file source; the reference service runs the same config for
+comparison. The binary comes from ``VAULTGATE_VISION_BIN`` or the CMake build tree.
+Without it (or without the pinned models) the tests are skipped, unless
+``VAULTGATE_REQUIRE_VISION=1`` (set by ``uv run tasks.py test --only cpp --strict``),
+which turns a missing binary or model into a failure.
+"""
+
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import IO
+
+import cv2
+import grpc
+import numpy as np
+import pytest
+
+from vaultgate.v1 import evidence_pb2
+from vaultgate.vision_service import VisionClient
+from vaultgate.vision_service.errors import VisionCallError
+
+REPO = Path(__file__).resolve().parents[2]
+MODELS = REPO / "data" / "models"
+STARTUP_TIMEOUT_S = 60
+
+
+def _missing(message: str) -> None:
+    if os.environ.get("VAULTGATE_REQUIRE_VISION") == "1":
+        pytest.fail(message)
+    pytest.skip(message)
+
+
+def vision_binary() -> Path:
+    name = "vaultgate-vision.exe" if os.name == "nt" else "vaultgate-vision"
+    default = (
+        REPO / "vision" / "build" / "windows-msvc" / "Release" / name
+        if os.name == "nt"
+        else REPO / "vision" / "build" / "linux" / name
+    )
+    path = Path(os.environ.get("VAULTGATE_VISION_BIN", default))
+    if not path.is_file():
+        _missing(f"no vaultgate-vision binary at {path}; run `uv run tasks.py build-vision`")
+    for model in ("face_detection_yunet_2023mar.onnx", "face_recognition_sface_2021dec.onnx"):
+        if not (MODELS / model).is_file():
+            _missing(f"pinned model {model} missing; run `uv run tasks.py fetch-models`")
+    return path
+
+
+def _first_line(stream: IO[str]) -> str:
+    """Read one line from ``stream`` without hanging the test if the child stalls."""
+    lines: queue.Queue[str] = queue.Queue()
+    threading.Thread(target=lambda: lines.put(stream.readline()), daemon=True).start()
+    return lines.get(timeout=STARTUP_TIMEOUT_S)
+
+
+def _config(tmp_path: Path, image: Path) -> Path:
+    """The modern profile with a file source; the path is quoted as a YAML string."""
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(
+        "schema_version: 1\n"
+        f"acquisition: {{kind: file, path: {json.dumps(str(image))}}}\n"
+        "detector: {kind: yunet}\n"
+        "embedder: {kind: sface}\n",
+        encoding="utf-8",
+    )
+    return config
+
+
+@pytest.fixture
+def pattern_png(tmp_path: Path) -> Path:
+    """A textured image with no face in it; no photo is ever committed."""
+    rng = np.random.default_rng(7)
+    path = tmp_path / "pattern.png"
+    cv2.imencode(".png", rng.integers(0, 256, (240, 320, 3), dtype=np.uint8))[1].tofile(path)
+    return path
+
+
+@contextmanager
+def running(command: list[str]) -> Iterator[str]:
+    """Start a service process and yield the address from its ``listening`` line."""
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO
+    ) as process:
+        try:
+            assert process.stdout is not None
+            line = _first_line(process.stdout)
+            if not line:
+                _, stderr = process.communicate(timeout=10)
+                pytest.fail(f"the service exited before listening: {stderr}")
+            ready = json.loads(line)
+            assert ready["event"] == "listening"
+            yield ready["address"]
+        finally:
+            process.terminate()
+            process.communicate(timeout=10)
+
+
+def cpp_command(config: Path, *args: str) -> list[str]:
+    return [str(vision_binary()), "--config", str(config), "--port", "0", *args]
+
+
+def python_command(config: Path) -> list[str]:
+    return [
+        sys.executable, "-m", "vaultgate.vision_service", "--source", "pipeline",
+        "--config", str(config), "--port", "0",
+    ]  # fmt: skip
+
+
+def test_cpp_service_answers_with_evidence_bound_to_the_request(
+    tmp_path: Path, pattern_png: Path
+) -> None:
+    with (
+        running(cpp_command(_config(tmp_path, pattern_png))) as address,
+        VisionClient(address, timeout=10) as client,
+    ):
+        first = client.acquire("vault-door-1")
+        second = client.acquire("vault-door-1")
+        info = client.get_info()
+
+    # The client already checked that the nonce and the station were echoed.
+    assert first.station_id == "vault-door-1"
+    assert first.face_count == 0
+    assert not first.HasField("bbox")
+    assert len(first.embedding) == 0
+    assert first.liveness_method == evidence_pb2.LIVENESS_METHOD_NONE
+    assert first.HasField("captured_at")
+    assert len(first.frame_id) == 32
+    assert first.frame_id != second.frame_id
+    assert first.challenge_nonce != second.challenge_nonce
+    assert info.contract_version == "vaultgate.v1"
+    assert info.service_version
+
+
+def test_cpp_and_python_services_describe_the_same_pipeline(
+    tmp_path: Path, pattern_png: Path
+) -> None:
+    config = _config(tmp_path, pattern_png)
+    observed = {}
+    for name, command in (("cpp", cpp_command(config)), ("python", python_command(config))):
+        with running(command) as address, VisionClient(address, timeout=10) as client:
+            info = client.get_info()
+            evidence = client.acquire("vault-door-1")
+        observed[name] = (
+            info.detector_id,
+            info.model_id,
+            info.model_version,
+            evidence.face_count,
+            evidence.detector_id,
+            evidence.model_id,
+            evidence.model_version,
+        )
+    assert observed["cpp"] == observed["python"]
+    assert observed["cpp"][:3] == ("yunet_2023mar", "sface_2021dec", "0ba9fbfa01b5")
+
+
+def test_cpp_service_reports_an_unreadable_frame_as_unavailable(tmp_path: Path) -> None:
+    with (
+        running(cpp_command(_config(tmp_path, tmp_path / "missing.png"))) as address,
+        VisionClient(address, timeout=10) as client,
+        pytest.raises(VisionCallError) as err,
+    ):
+        client.acquire("vault-door-1")
+    assert err.value.code == grpc.StatusCode.UNAVAILABLE
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.0.10", "localhost"])  # noqa: S104
+def test_cpp_service_refuses_to_listen_outside_loopback(
+    tmp_path: Path, pattern_png: Path, host: str
+) -> None:
+    result = subprocess.run(
+        cpp_command(_config(tmp_path, pattern_png), "--host", host),
+        capture_output=True,
+        text=True,
+        timeout=STARTUP_TIMEOUT_S,
+        check=False,
+        cwd=REPO,
+    )
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "loopback" in result.stderr
+
+
+def test_cpp_service_refuses_the_classic_profile() -> None:
+    result = subprocess.run(
+        [str(vision_binary()), "--config", str(REPO / "config" / "pipeline.classic.yaml")],
+        capture_output=True,
+        text=True,
+        timeout=STARTUP_TIMEOUT_S,
+        check=False,
+        cwd=REPO,
+    )
+    assert result.returncode == 2
+    assert "detector.kind" in result.stderr
