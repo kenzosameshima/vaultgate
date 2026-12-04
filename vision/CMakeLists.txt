@@ -97,6 +97,11 @@ add_executable(vaultgate-vision src/main.cpp)
 target_link_libraries(vaultgate-vision PRIVATE vaultgate_vision_service nlohmann_json::nlohmann_json)
 vaultgate_strict(vaultgate-vision)
 
+# Evaluation only: the parity check with the Python reference (scripts/vision_parity.py).
+add_executable(vaultgate-vision-embed src/embed_main.cpp)
+target_link_libraries(vaultgate-vision-embed PRIVATE vaultgate::vision nlohmann_json::nlohmann_json)
+vaultgate_strict(vaultgate-vision-embed)
+
 # --- tests --------------------------------------------------------------------
 if(VAULTGATE_BUILD_TESTS)
   enable_testing()
