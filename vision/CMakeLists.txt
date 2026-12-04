@@ -83,15 +83,29 @@ if(MSVC)
   target_compile_options(vaultgate_proto INTERFACE /wd4996)
 endif()
 
+# --- service ------------------------------------------------------------------
+find_package(nlohmann_json CONFIG REQUIRED)
+add_library(vaultgate_vision_service src/service.cpp)
+target_link_libraries(vaultgate_vision_service PUBLIC vaultgate::vision vaultgate_proto
+                                               PRIVATE nlohmann_json::nlohmann_json)
+if(WIN32)
+  target_link_libraries(vaultgate_vision_service PRIVATE ws2_32)
+endif()
+vaultgate_strict(vaultgate_vision_service)
+
+add_executable(vaultgate-vision src/main.cpp)
+target_link_libraries(vaultgate-vision PRIVATE vaultgate_vision_service nlohmann_json::nlohmann_json)
+vaultgate_strict(vaultgate-vision)
+
 # --- tests --------------------------------------------------------------------
 if(VAULTGATE_BUILD_TESTS)
   enable_testing()
   find_package(GTest CONFIG REQUIRED)
-  find_package(nlohmann_json CONFIG REQUIRED)
   add_executable(vaultgate_vision_tests tests/version_test.cpp tests/pipeline_test.cpp
                                         tests/preprocessing_test.cpp tests/acquisition_test.cpp
-                                        tests/face_pipeline_test.cpp tests/config_test.cpp)
-  target_link_libraries(vaultgate_vision_tests PRIVATE vaultgate::vision GTest::gtest_main
+                                        tests/face_pipeline_test.cpp tests/config_test.cpp
+                                        tests/service_test.cpp)
+  target_link_libraries(vaultgate_vision_tests PRIVATE vaultgate_vision_service GTest::gtest_main
                                                        nlohmann_json::nlohmann_json)
   # The tests read the shared vectors and the pinned models from the repository.
   get_filename_component(VAULTGATE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)

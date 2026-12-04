@@ -8,7 +8,7 @@ by hand:
 | -------- | ------------------------------------------- | ---------------------------------------- |
 | Python   | `grpcio-tools` + `mypy-protobuf` (typed)    | `py/src/vaultgate/v1/` (generated, ignored by git) |
 | Rust     | `tonic-prost-build` + `protox` (no `protoc`) | the `vaultgate-proto` crate, at build time |
-| C++      | Phase 3                                     |                                          |
+| C++      | `protoc` + `grpc_cpp_plugin` (vcpkg), via CMake `protobuf_generate` | `vision/build/<preset>/generated/` at build time |
 
 Regenerate the Python bindings with `uv run tasks.py proto`; `setup`, `lint`
 and `test` do it automatically.
