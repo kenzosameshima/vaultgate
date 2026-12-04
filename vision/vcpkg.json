@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "dependencies": [
     "gtest",
+    "grpc",
     "nlohmann-json",
     {
       "name": "opencv4",
@@ -25,6 +26,7 @@
         }
       ]
     },
+    "protobuf",
     "picosha2",
     "yaml-cpp"
   ]

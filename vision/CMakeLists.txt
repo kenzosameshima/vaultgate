@@ -18,6 +18,8 @@ option(VAULTGATE_ENABLE_CLANG_TIDY "Run clang-tidy on the library sources" OFF)
 find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc imgcodecs videoio photo calib3d dnn
                                                   objdetect)
 find_package(yaml-cpp CONFIG REQUIRED)
+find_package(Protobuf CONFIG REQUIRED)
+find_package(gRPC CONFIG REQUIRED)
 find_path(PICOSHA2_INCLUDE_DIRS "picosha2.h" REQUIRED)
 
 add_library(vaultgate_vision src/version.cpp src/geometry.cpp src/models.cpp
@@ -35,18 +37,50 @@ target_link_libraries(
                           opencv_calib3d opencv_dnn opencv_objdetect)
 target_link_libraries(vaultgate_vision PRIVATE yaml-cpp::yaml-cpp)
 
-if(MSVC)
-  target_compile_options(vaultgate_vision PRIVATE /W4 /permissive- /utf-8
-                                                  $<$<BOOL:${VAULTGATE_WARNINGS_AS_ERRORS}>:/WX>)
-else()
-  target_compile_options(
-    vaultgate_vision PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
-                             $<$<BOOL:${VAULTGATE_WARNINGS_AS_ERRORS}>:-Werror>)
-endif()
+# Strict warnings, and clang-tidy when enabled, for the project's own targets only.
+function(vaultgate_strict target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8
+                                             $<$<BOOL:${VAULTGATE_WARNINGS_AS_ERRORS}>:/WX>)
+  else()
+    target_compile_options(
+      ${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+                        $<$<BOOL:${VAULTGATE_WARNINGS_AS_ERRORS}>:-Werror>)
+  endif()
+  if(VAULTGATE_ENABLE_CLANG_TIDY)
+    set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "${VAULTGATE_CLANG_TIDY_EXE}")
+  endif()
+endfunction()
 
 if(VAULTGATE_ENABLE_CLANG_TIDY)
   find_program(VAULTGATE_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
-  set_target_properties(vaultgate_vision PROPERTIES CXX_CLANG_TIDY "${VAULTGATE_CLANG_TIDY_EXE}")
+endif()
+vaultgate_strict(vaultgate_vision)
+
+# --- contract -----------------------------------------------------------------
+# C++ bindings of proto/, generated at build time (never committed). Generated code is
+# compiled without the strict warnings and its headers are SYSTEM includes.
+get_filename_component(VAULTGATE_PROTO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../proto" ABSOLUTE)
+set(VAULTGATE_PROTO_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${VAULTGATE_PROTO_OUT}")
+add_library(vaultgate_proto STATIC "${VAULTGATE_PROTO_ROOT}/vaultgate/v1/evidence.proto"
+                                   "${VAULTGATE_PROTO_ROOT}/vaultgate/v1/vision_service.proto")
+target_include_directories(vaultgate_proto SYSTEM PUBLIC "${VAULTGATE_PROTO_OUT}")
+target_link_libraries(vaultgate_proto PUBLIC protobuf::libprotobuf gRPC::grpc++)
+protobuf_generate(TARGET vaultgate_proto LANGUAGE cpp IMPORT_DIRS "${VAULTGATE_PROTO_ROOT}"
+                  PROTOC_OUT_DIR "${VAULTGATE_PROTO_OUT}")
+protobuf_generate(
+  TARGET vaultgate_proto
+  LANGUAGE grpc
+  GENERATE_EXTENSIONS .grpc.pb.h .grpc.pb.cc
+  PLUGIN "protoc-gen-grpc=$<TARGET_FILE:gRPC::grpc_cpp_plugin>"
+  IMPORT_DIRS "${VAULTGATE_PROTO_ROOT}"
+  PROTOC_OUT_DIR "${VAULTGATE_PROTO_OUT}")
+
+# gRPC 1.81 marks IdentityKeyCertPair deprecated, and MSVC reports its destructor from
+# inside <xmemory>, outside any external header: silence C4996 for gRPC consumers only.
+if(MSVC)
+  target_compile_options(vaultgate_proto INTERFACE /wd4996)
 endif()
 
 # --- tests --------------------------------------------------------------------
