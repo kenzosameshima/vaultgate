@@ -30,6 +30,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
 #endif
 
 #include "vaultgate/v1/evidence.pb.h"
