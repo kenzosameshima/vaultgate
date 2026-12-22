@@ -267,7 +267,7 @@ void replay(const json& scenario) {
 
 TEST(LivenessCapture, EveryScenarioIsRecordedAsThePythonServiceRecordsIt) {
   const json document = vectors();
-  ASSERT_GE(document["scenarios"].size(), 16U);
+  ASSERT_GE(document["scenarios"].size(), 19U);
   for (const json& scenario : document["scenarios"]) {
     SCOPED_TRACE(scenario["name"].get<std::string>());
     replay(scenario);

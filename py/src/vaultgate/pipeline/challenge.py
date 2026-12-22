@@ -35,6 +35,11 @@ TURN_SHIFT = 0.18  # above the core's min_turn_shift
 # The capture ends after this many frames in a row this close to the first one.
 SETTLED_SHIFT = 0.05
 SETTLED_FRAMES = 3
+# Most excursions with a key frame, or someone who never keeps still would make the
+# service embed frames until the caller gives up. The furthest are kept: an answer the
+# core accepts has no more turns than the longest challenge (5), and what else moves the
+# head past KEY_SHIFT, mostly noise, stays below them.
+MAX_PEAKS = 10
 
 
 def nose_parallax(landmarks: Landmarks) -> float | None:
@@ -73,7 +78,7 @@ class _TurnWatcher:
     """Finds the furthest frame of every turn and tells when the subject seems done."""
 
     turns_asked: int
-    peaks: list[_Sample] = field(default_factory=list)
+    _furthest: list[_Excursion] = field(default_factory=list)
     _reference: float | None = None
     _current: _Excursion | None = None
     _turns: int = 0
@@ -82,6 +87,10 @@ class _TurnWatcher:
     @property
     def done(self) -> bool:
         return self._turns >= self.turns_asked and self._settled >= SETTLED_FRAMES
+
+    @property
+    def peaks(self) -> list[_Sample]:
+        return [excursion.peak for excursion in self._furthest]
 
     def watch(self, sample: _Sample) -> None:
         face = sample.detected.face
@@ -106,8 +115,11 @@ class _TurnWatcher:
     def close(self) -> None:
         """End the current excursion, if any."""
         if self._current is not None and self._current.peak_shift >= KEY_SHIFT:
-            self.peaks.append(self._current.peak)
             self._turns += self._current.peak_shift >= TURN_SHIFT
+            self._furthest.append(self._current)
+            if len(self._furthest) > MAX_PEAKS:
+                shifts = [(e.peak_shift, -n) for n, e in enumerate(self._furthest)]
+                del self._furthest[-min(shifts)[1]]  # of those just as far, the latest
         self._current = None
 
 

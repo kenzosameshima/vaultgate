@@ -5,10 +5,14 @@
 
 #include "vaultgate/vision/challenge.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -31,6 +35,7 @@ constexpr double kKeyShift = 0.12;
 constexpr double kTurnShift = 0.18;
 constexpr double kSettledShift = 0.05;
 constexpr int kSettledFrames = 3;
+constexpr std::size_t kMaxPeaks = 10;
 
 struct Sample {
   std::uint32_t offset_ms = 0;
@@ -51,7 +56,7 @@ class TurnWatcher {
   explicit TurnWatcher(int turns_asked) : turns_asked_(turns_asked) {}
 
   [[nodiscard]] bool done() const { return turns_ >= turns_asked_ && settled_ >= kSettledFrames; }
-  [[nodiscard]] const std::vector<Sample>& peaks() const { return peaks_; }
+  [[nodiscard]] const std::vector<Excursion>& furthest() const { return furthest_; }
 
   void watch(const Sample& sample) {
     const Detection* face = single_face(sample.detected);
@@ -86,7 +91,13 @@ class TurnWatcher {
       if (current_->peak_shift >= kTurnShift) {
         ++turns_;
       }
-      peaks_.push_back(std::move(current_->peak));
+      furthest_.push_back(std::move(*current_));
+      if (furthest_.size() > kMaxPeaks) {
+        // Of those just as far the latest goes.
+        const auto nearest =
+            std::ranges::min_element(furthest_ | std::views::reverse, {}, &Excursion::peak_shift);
+        furthest_.erase(std::next(nearest).base());
+      }
     }
     current_.reset();
   }
@@ -97,7 +108,7 @@ class TurnWatcher {
   int settled_ = 0;
   std::optional<double> reference_;
   std::optional<Excursion> current_;
-  std::vector<Sample> peaks_;
+  std::vector<Excursion> furthest_;
 };
 
 void go_on(const Stopped& stopped) {
@@ -217,8 +228,8 @@ v1::VisionEvidence record_challenge(FrameSource& frames, const FacePipeline& pip
     }
   };
   embed(*first);
-  for (const Sample& peak : watcher.peaks()) {
-    embed(peak);
+  for (const Excursion& excursion : watcher.furthest()) {
+    embed(excursion.peak);
   }
   *evidence.mutable_liveness_trace() = std::move(trace);
   return evidence;
