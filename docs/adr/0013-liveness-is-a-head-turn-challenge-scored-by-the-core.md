@@ -12,6 +12,23 @@ picture, and that it moved gradually: a turn is refused when most of its way out
 or back happens between two consecutive frames. The embedding compared with the
 vault comes from the last frame, where the subject faces the camera again.
 
+**Issuing.** The core draws every turn from the operating system's cryptographic
+generator, keeps the challenge and the time it was issued itself, and takes neither
+from the vision service. The number of turns and the time for them are in
+`config/policy.yaml`, unmeasured, and the core refuses to start with more than the
+vision service accepts. A challenge is issued only when it can lead to a grant: the
+level asks for the challenge alone, the check is calibrated, the station and the
+claim are valid and neither is locked out. So with the shipped policy nobody is
+asked, and a level that also needs a second factor denies without a performance. The
+gallery is deliberately not consulted: asking only people who are enrolled, or
+cleared for the level, would tell which users exist. Before the capture starts, the
+command line tells the person on standard error to face the camera, turn slowly and
+come back to the front between turns; left and right are their own.
+
+The challenge has an audit record of its own, committed before anyone sees it, with
+the turns and no measurement. The decision that follows has the same request id. A
+challenge that cannot be recorded is not shown, and the attempt is denied.
+
 **Why.** Evidence is untrusted (ADR 0002), so a score the vision service gives
 itself cannot open a door; scoring in the core keeps the rule in the two
 implementations that already share decision vectors (ADR 0010). The five
@@ -50,5 +67,13 @@ rate of the door and the prompt to turn slowly become part of the check. The lim
 is unmeasured, like the others.
 
 Attempts take seconds instead of one frame. Failing after a challenge was issued
-must count towards the lockout, or it could be retried freely. People who cannot
+must count towards the lockout, or it could be retried freely. That is not closed: a
+vision service that is unavailable or too slow does not count, so that a broken
+camera locks nobody out, and an attempt whose process is stopped is never decided.
+Whoever can cause either sees a challenge, gives it up and draws another until one
+suits the video they have. The deadline is the duration of the challenge plus the
+one of an ordinary call, and someone who keeps moving until time is up makes the
+service embed many key frames, which may exceed it on a slow machine. The audit log
+shows every challenge given up. Limiting how many may be issued, or how many key
+frames are embedded, is left for before the check is calibrated. People who cannot
 turn their head need another way in, which does not exist yet.
