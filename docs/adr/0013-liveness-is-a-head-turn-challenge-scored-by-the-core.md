@@ -67,13 +67,27 @@ rate of the door and the prompt to turn slowly become part of the check. The lim
 is unmeasured, like the others.
 
 Attempts take seconds instead of one frame. Failing after a challenge was issued
-must count towards the lockout, or it could be retried freely. That is not closed: a
-vision service that is unavailable or too slow does not count, so that a broken
-camera locks nobody out, and an attempt whose process is stopped is never decided.
-Whoever can cause either sees a challenge, gives it up and draws another until one
-suits the video they have. The deadline is the duration of the challenge plus the
-one of an ordinary call, and someone who keeps moving until time is up makes the
-service embed many key frames, which may exceed it on a slow machine. The audit log
-shows every challenge given up. Limiting how many may be issued, or how many key
-frames are embedded, is left for before the check is calibrated. People who cannot
-turn their head need another way in, which does not exist yet.
+must count towards the lockout, or it could be retried freely. An attempt that is
+never decided on an answer (the service was unavailable or too slow, or the process
+was stopped) is not a failure, but it cannot be free either: whoever can cause it
+would draw challenges until one suits the video they have. So every challenge counts
+as unanswered from the moment it is issued, in the same transaction as its audit
+record and before anyone sees it, and stops counting when its attempt is decided.
+With `max_unanswered_challenges` of them inside the lockout window, for the same key
+(station and claimed user, or the station's unclaimed attempts), the next attempt that
+would be asked is refused as `LOCKED_OUT`, without a prompt or a capture, until the
+oldest leaves the window. `vaultgate unlock` clears them, and so does a grant to that
+claimed user.
+
+This is kept in the lockout state but is not a lockout with backoff. Counting them as
+failures would punish people for a broken camera with ever longer lockouts, and would
+stop nobody: whoever stays just under a limit never meets the backoff. The count is of
+the same order as the failures allowed in the window, so giving up is no cheaper than
+answering wrongly. It does add to them, and with few turns a guess is still likely
+within minutes: the number of turns has to be chosen together with these limits.
+
+The deadline is the duration of the challenge plus the one of an ordinary call. The
+vision service embeds at most the ten furthest movements, besides the first and the
+last frame, so someone who never keeps still cannot spend it on embeddings. An answer
+that can be accepted has at most five turns, which go further than the noise around
+them. People who cannot turn their head need another way in, which does not exist yet.
