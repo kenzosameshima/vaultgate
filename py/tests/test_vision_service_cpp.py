@@ -62,7 +62,7 @@ def _first_line(stream: IO[str]) -> str:
     return lines.get(timeout=STARTUP_TIMEOUT_S)
 
 
-def _config(tmp_path: Path, image: Path) -> Path:
+def file_config(tmp_path: Path, image: Path) -> Path:
     """The modern profile with a file source; the path is quoted as a YAML string."""
     config = tmp_path / "pipeline.yaml"
     config.write_text(
@@ -119,7 +119,7 @@ def test_cpp_service_answers_with_evidence_bound_to_the_request(
     tmp_path: Path, pattern_png: Path
 ) -> None:
     with (
-        running(cpp_command(_config(tmp_path, pattern_png))) as address,
+        running(cpp_command(file_config(tmp_path, pattern_png))) as address,
         VisionClient(address, timeout=10) as client,
     ):
         first = client.acquire("vault-door-1")
@@ -143,7 +143,7 @@ def test_cpp_service_answers_with_evidence_bound_to_the_request(
 def test_cpp_and_python_services_describe_the_same_pipeline(
     tmp_path: Path, pattern_png: Path
 ) -> None:
-    config = _config(tmp_path, pattern_png)
+    config = file_config(tmp_path, pattern_png)
     observed = {}
     for name, command in (("cpp", cpp_command(config)), ("python", python_command(config))):
         with running(command) as address, VisionClient(address, timeout=10) as client:
@@ -164,7 +164,7 @@ def test_cpp_and_python_services_describe_the_same_pipeline(
 
 def test_cpp_service_reports_an_unreadable_frame_as_unavailable(tmp_path: Path) -> None:
     with (
-        running(cpp_command(_config(tmp_path, tmp_path / "missing.png"))) as address,
+        running(cpp_command(file_config(tmp_path, tmp_path / "missing.png"))) as address,
         VisionClient(address, timeout=10) as client,
         pytest.raises(VisionCallError) as err,
     ):
@@ -177,7 +177,7 @@ def test_cpp_service_refuses_to_listen_outside_loopback(
     tmp_path: Path, pattern_png: Path, host: str
 ) -> None:
     result = subprocess.run(
-        cpp_command(_config(tmp_path, pattern_png), "--host", host),
+        cpp_command(file_config(tmp_path, pattern_png), "--host", host),
         capture_output=True,
         text=True,
         timeout=STARTUP_TIMEOUT_S,

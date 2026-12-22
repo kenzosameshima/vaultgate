@@ -90,9 +90,9 @@ def options(home: Path) -> list[str]:
     ]  # fmt: skip
 
 
-def attempt_args(level: str, claim: str | None, vision: str) -> list[str]:
+def attempt_args(level: str, claim: str | None, vision: str, timeout: int = 1) -> list[str]:
     args = ["authenticate", "--station", "door-1", "--level", level, "--vision", vision]
-    args += ["--timeout", "1"]
+    args += ["--timeout", str(timeout)]
     return args + (["--claim", claim] if claim else [])
 
 
