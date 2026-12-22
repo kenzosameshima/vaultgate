@@ -16,7 +16,7 @@ use crate::config::{
     QualityPolicy, ThresholdsConfig, check_level_coherence,
 };
 use crate::liveness::challenge_problem;
-use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros};
+use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros, from_proto};
 use crate::matching::{Direction, Metric, accepts, rank, verify};
 
 /// Why access was granted or denied; values match `vaultgate.v1.DecisionReason`.
@@ -453,8 +453,10 @@ impl PolicyEngine {
         let Some(captured) = evidence.captured_at.as_ref() else {
             return deny(Reason::StaleEvidence, "evidence has no capture time");
         };
-        // Microsecond resolution, like the reference's datetime conversion.
-        let captured_at = captured.seconds * 1_000_000 + i64::from(captured.nanos) / 1000;
+        let Some(captured_at) = from_proto(captured) else {
+            let detail = "internal error: the capture time is not a valid timestamp";
+            return Err(Stop::Internal(detail.to_owned()));
+        };
         #[allow(clippy::cast_precision_loss, reason = "ages are small")]
         let age = (now - captured_at) as f64 / 1e6;
         if age > self.policy.evidence.max_age_s {

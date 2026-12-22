@@ -34,7 +34,7 @@ from policy_fixtures import (
     request,
 )
 from test_liveness_challenge import CASES as LIVENESS_CASES
-from test_policy_engine import CASES, quality
+from test_policy_engine import ABSURD_TIMES, CASES, captured_at, quality
 from vaultgate.policy.config import Level, PolicyConfig
 from vaultgate.policy.decision import Reason
 from vaultgate.policy.gallery import InMemoryGallery
@@ -160,6 +160,11 @@ def sequences() -> Iterator[tuple[str, list[Step]]]:
         Step(answered, NOW + timedelta(seconds=2), unavailable),
         Step(answered, NOW + timedelta(seconds=2), (Reason.NO_FACE, "caller")),
         Step(answered, NOW + timedelta(seconds=3)),
+    ]  # fmt: skip
+    yield "absurd-capture-times-keep-the-lockout-state", [
+        Step(wrong),
+        *(Step(captured_at(*stamp)) for stamp in ABSURD_TIMES.values()),
+        Step(right),
     ]  # fmt: skip
     yield (
         "unclaimed-failures-share-a-station-key",
