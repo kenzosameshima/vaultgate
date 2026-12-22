@@ -310,9 +310,40 @@ def test_remove_asks_for_the_user_id_at_a_terminal_only(
     assert f"intact: {records} records" in run(capsys, *with_ana, "audit", "verify")[1]
 
 
+@pytest.mark.parametrize(("claim", "failures"), [("ana", 3), (None, 10)])
+def test_unlock_lets_the_next_attempt_through(
+    capsys: pytest.CaptureFixture[str],
+    with_ana: list[str],
+    door: list[RunningServer],
+    claim: str | None,
+    failures: int,
+) -> None:
+    claimed = ["--claim", claim] if claim else []
+    key = claimed or ["--anonymous"]
+    attempt = ["authenticate", "--station", "door-1", "--level", "general", *claimed, "--vision"]
+    stranger, ana = vision(door, STRANGER), vision(door, ANA)
+    for _ in range(failures):
+        assert run(capsys, *with_ana, *attempt, stranger)[1].startswith("DENIED NO_MATCH")
+    assert run(capsys, *with_ana, *attempt, ana)[1].startswith("DENIED LOCKED_OUT")
+
+    code, out, _ = run(capsys, *with_ana, "unlock", "--station", "door-1", *key)
+    assert code == 0
+    who = claim or "unclaimed attempts"
+    assert out == f"unlocked {who} at door-1; audit record {failures + 3}\n"
+    assert run(capsys, *with_ana, *attempt, ana)[0] == 0
+
+    code, _, err = run(capsys, *with_ana, "unlock", "--station", "door-1", *key)
+    assert code == 2
+    assert f"no failures recorded for {who} at door-1" in err
+
+
 @pytest.mark.parametrize(
     "argv",
     [
+        ["unlock", "--station", "door-1"],  # never everything at once
+        ["unlock", "--claim", "ana"],
+        ["unlock", "--station", "door-1", "--claim", "ana", "--anonymous"],
+        ["unlock", "--station", "door-1", "--claim", "*"],
         ["remove", "Ana", "--yes"],
         ["authenticate", "--station", "door 1", "--level", "general"],
         ["authenticate", "--station", "door-1", "--level", "4"],
