@@ -169,8 +169,13 @@ log. The shipped policy asks nobody yet: the check is not calibrated, and level 
 does not require it
 ([ADR 0013](docs/adr/0013-liveness-is-a-head-turn-challenge-scored-by-the-core.md)).
 
-`unlock` clears exactly one lockout; a user locked at a station stays locked
-there for unclaimed attempts too, until their own key is unlocked. `remove`
+A challenge that is shown and never answered (the capture failed, or the process was
+stopped) is not a failure, but after `max_unanswered_challenges` of them within the
+lockout window the next attempt is `LOCKED_OUT` until the oldest expires.
+
+`unlock` clears exactly one lockout, with its unanswered challenges; a user locked at
+a station stays locked there for unclaimed attempts too, until their own key is
+unlocked. `remove`
 erases the user and every template from the database file, but the audit log
 keeps the user id, and so do any lockouts. Both are audited. There is no
 administrator authentication: whoever can open the database file can run them
