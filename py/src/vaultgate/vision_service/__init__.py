@@ -1,4 +1,4 @@
-"""gRPC VisionService (vision service v0) and the client the decision core uses."""
+"""gRPC VisionService (reference vision service) and the client the decision core uses."""
 
 from vaultgate.errors import AcquisitionError
 from vaultgate.vision_service.client import VisionClient

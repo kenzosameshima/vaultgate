@@ -2,7 +2,7 @@
 
 Reference implementation of the VaultGate pipeline. It serves three roles:
 
-1. **Vision service v0**: acquisition, preprocessing, face detection,
+1. **Reference vision service**: acquisition, preprocessing, face detection,
    embedding and quality evidence behind the protobuf contract in `../proto/`.
 2. **Oracle** for differential tests of the Rust core and the C++ vision
    service.

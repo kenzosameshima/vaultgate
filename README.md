@@ -8,14 +8,14 @@ control, built as a small polyglot system: **C++20** for vision, **Rust** for
 the trusted decision core, **Python** for the reference pipeline, evaluation and
 tooling.
 
-> **Status: Phase 2 complete.** Phase 1 delivered the protobuf contract, the
+> **Status: Phase 3 complete.** Phase 1 delivered the protobuf contract, the
 > five-phase reference pipeline behind a gRPC vision service, the access
 > policy, the encrypted template vault, the audit chain, the `vaultgate` CLI
 > and the LFW evaluation. Phase 2 ported the decision core to Rust
-> (`vaultgate-core`), proven equivalent to the Python reference. Phase 3, the
-> C++ vision service, is in progress: the pipeline and the gRPC service are
-> ported and match the Python reference on LFW ([`docs/parity.md`](docs/parity.md));
-> the Python service is still the default. Nothing below is claimed to work until the roadmap marks it done.
+> (`vaultgate-core`), proven equivalent to the Python reference. Phase 3 ported
+> the vision service to C++ (`vaultgate-vision`), now the default: it matches the
+> Python reference on LFW ([`docs/parity.md`](docs/parity.md)) and is tested end to
+> end with the Rust core. Nothing below is claimed to work until the roadmap marks it done.
 
 ## Why
 
@@ -150,7 +150,7 @@ ignored by git.
 ```bash
 uv run vaultgate init                                    # key (created once, never overwritten) and database
 uv run vaultgate enrol ana --clearance general --images path/to/ana/   # or the configured camera
-uv run python -m vaultgate.vision_service --source pipeline            # in another terminal
+uv run tasks.py serve                                    # C++ vision service, in another terminal
 uv run vaultgate authenticate --station door-1 --level general         # exit 0 only when granted
 uv run vaultgate authenticate --station door-1 --level minister --claim ana
 uv run vaultgate unlock --station door-1 --claim ana                   # or --anonymous for unclaimed attempts
@@ -250,12 +250,24 @@ uv run tasks.py proto    # regenerate the Python bindings after editing proto/
 uv run tasks.py eval     # LFW evaluation (downloads ~180 MB once); rewrites docs/metrics.md
 ```
 
-### Vision service (v0)
+### Vision service
 
-The Python vision service implements the `VisionService` gRPC contract and
-listens on loopback only. The `pipeline` source runs the reference pipeline on
-the configured camera or images; `synthetic` returns deterministic fake
-evidence for wiring and tests, tagged with a model id that has no thresholds,
+`vaultgate-vision`, in C++, is the default implementation of the `VisionService`
+gRPC contract (modern profile only, no synthetic source). It reads
+`config/pipeline.yaml` and the pinned models, and refuses any host that is not a
+literal loopback address. Options after `serve` go to the binary; without a build,
+`serve` fails instead of falling back to another implementation:
+
+```bash
+uv run tasks.py build-vision
+uv run tasks.py serve --config config/pipeline.yaml --port 50051
+```
+
+The Python service is the reference
+([ADR 0012](docs/adr/0012-the-cpp-vision-service-is-the-default.md)): it serves the
+same contract and also runs where no C++ toolchain is installed. The `pipeline`
+source runs the reference pipeline on the configured camera or images;
+`synthetic` returns deterministic fake evidence for wiring and tests, tagged with a model id that has no thresholds,
 so it can never grant access.
 
 ```bash
@@ -269,18 +281,11 @@ echo its nonce and station, and turns every failure into a typed error that
 the policy maps to a denial. See [`proto/README.md`](proto/README.md) for the
 contract rules.
 
-The C++ service, `vaultgate-vision`, serves the same contract over the C++
-port of the pipeline (modern profile only, no synthetic source). Build it with
-`uv run tasks.py build-vision`; it reads the same configuration, refuses any
-host that is not a literal loopback address, and prints the same `listening`
-line as the Python service:
-
-```bash
-vision/build/windows-msvc/Release/vaultgate-vision.exe --config config/pipeline.yaml --port 50051
-```
-
-`uv run tasks.py parity` runs both pipelines over the LFW pairs and writes
-[`docs/parity.md`](docs/parity.md).
+Two checks keep the services equivalent. `uv run tasks.py parity` runs both
+pipelines over the LFW pairs and writes [`docs/parity.md`](docs/parity.md). The
+end-to-end test, part of `uv run tasks.py test --only cpp`, enrols a drawn face and
+runs one scenario through every combination of C++ or Python vision and Rust or
+Python core: same answers, same exit status, equivalent audit records.
 
 ## Roadmap
 
@@ -295,12 +300,12 @@ vision/build/windows-msvc/Release/vaultgate-vision.exe --config config/pipeline.
   - [x] Threat model and architecture decision records
 - [x] **Phase 2:** Rust decision core, validated against the Python reference
   (decision vectors, shared database format, differential CLI test)
-- **Phase 3:** C++ vision service replacing the Python v0, with differential tests
+- [x] **Phase 3:** C++ vision service replacing the Python v0, with differential tests
   - [x] Pipeline in C++: acquisition, preprocessing, YuNet, alignment, SFace, quality and the
         orchestrator, read from the same YAML and checked against shared vectors
         (modern profile only; [ADR 0011](docs/adr/0011-the-cpp-vision-service-runs-the-modern-profile-only.md))
   - [x] gRPC `VisionService` in C++ and embedding parity with the Python pipeline on LFW
-  - [ ] C++ service as the default, with an end-to-end differential test
+  - [x] C++ service as the default, with an end-to-end differential test
 - **Phase 4:** real liveness detection, admin panel, PDF/CSV reports
 - **Phase 5:** hardening, end-to-end latency benchmarks, failure behaviour, v1.0
 
