@@ -25,18 +25,27 @@ def _call_error(method: str, exc: grpc.RpcError) -> VisionCallError:
 
 
 class VisionClient:
-    """Requests evidence from a VisionService with a fresh nonce and a deadline."""
+    """Requests evidence from a VisionService with a fresh nonce and a deadline.
+
+    ``timeout`` is the deadline of an ordinary call. A challenge adds its own duration,
+    which leaves ``timeout`` for the last frame and the embeddings computed after it.
+    """
 
     def __init__(self, target: str, *, timeout: float = 2.0) -> None:
         self._timeout = timeout
         self._channel = grpc.insecure_channel(require_loopback_target(target))
         self._stub = vision_service_pb2_grpc.VisionServiceStub(self._channel)
 
-    def acquire(self, station_id: str) -> evidence_pb2.VisionEvidence:
+    def acquire(
+        self, station_id: str, challenge: evidence_pb2.LivenessChallenge | None = None
+    ) -> evidence_pb2.VisionEvidence:
         nonce = secrets.token_bytes(NONCE_BYTES)
-        request = vision_service_pb2.AcquireRequest(challenge_nonce=nonce, station_id=station_id)
+        request = vision_service_pb2.AcquireRequest(
+            challenge_nonce=nonce, station_id=station_id, liveness_challenge=challenge
+        )
+        duration_s = 0.0 if challenge is None else challenge.max_duration_ms / 1000
         try:
-            response = self._stub.Acquire(request, timeout=self._timeout)
+            response = self._stub.Acquire(request, timeout=self._timeout + duration_s)
         except grpc.RpcError as exc:
             raise _call_error("Acquire", exc) from exc
         evidence = response.evidence

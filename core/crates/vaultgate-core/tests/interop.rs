@@ -189,7 +189,11 @@ fn write_rust_fixture() {
     ] {
         let (mut request, now) = vector_request(name);
         let evidence = request.evidence.take().unwrap();
-        let _ = access.attempt(request, Capture::Evidence(Box::new(evidence)), now);
+        let _ = access.attempt(
+            request,
+            |_, _| Capture::Evidence(Box::new(evidence)),
+            || now,
+        );
     }
     let fixture = json!({
         "description": "Rows of a VaultGate database written by the Rust implementation, \
@@ -250,7 +254,7 @@ fn denies_a_user_removed_by_python() {
     };
 
     let (request, capture, now) = claim_bruno();
-    let denied = access.attempt(request, capture, now);
+    let denied = access.attempt(request, |_, _| capture, || now);
     assert!(!denied.granted);
     assert_eq!(denied.reason, DecisionReason::NoMatch as i32);
     assert!(verify_audit(access.db()).unwrap().broken_at.is_none());
@@ -260,5 +264,5 @@ fn denies_a_user_removed_by_python() {
         .enrol("bruno", Level::General, &technique(), &[face("bruno")], now)
         .unwrap();
     let (request, capture, now) = claim_bruno();
-    assert!(access.attempt(request, capture, now).granted);
+    assert!(access.attempt(request, |_, _| capture, || now).granted);
 }

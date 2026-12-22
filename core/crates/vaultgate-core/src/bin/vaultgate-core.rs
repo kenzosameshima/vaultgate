@@ -9,7 +9,8 @@
 //! CLI, prints the same lines and uses the same exit status: 0 on success
 //! (access granted, audit chain intact), 1 when access is denied or the chain
 //! is broken, 2 on usage or configuration errors. Enrolment stays in Python,
-//! next to the reference pipeline.
+//! next to the reference pipeline. When the policy asks for a liveness challenge, the
+//! head turns to make are printed to standard error before the capture starts.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -20,6 +21,7 @@ use vaultgate_core::access::AccessController;
 use vaultgate_core::canonical::hex;
 use vaultgate_core::config::{Level, load_policy, load_thresholds};
 use vaultgate_core::engine::PolicyEngine;
+use vaultgate_core::issuing::prompt;
 use vaultgate_core::lockout::Micros;
 use vaultgate_core::store::{connect, load_key, verify_audit};
 use vaultgate_core::vision::{acquire, loopback_target};
@@ -54,7 +56,7 @@ enum Command {
         /// Vision service address (literal loopback ip:port).
         #[arg(long, default_value = "127.0.0.1:50051")]
         vision: String,
-        /// Vision deadline in seconds.
+        /// Vision deadline in seconds; a liveness challenge adds its own duration.
         #[arg(long, default_value_t = 2.0)]
         timeout: f64,
     },
@@ -156,17 +158,23 @@ fn authenticate(
         .enable_all()
         .build()
         .map_err(|e| format!("cannot start the runtime: {e}"))?;
-    let capture = runtime.block_on(acquire(address, station, deadline));
     let request = AuthRequest {
         request_id: request_id()?,
         station_id: station.to_owned(),
         requested_level: level as i32,
         claimed_user_id: claim.cloned(),
-        evidence: None,
-        issued_challenge: None,
-        challenge_issued_at: None,
+        ..AuthRequest::default()
     };
-    let decision = AccessController::new(db, engine, key).attempt(request, capture, now());
+    let decision = AccessController::new(db, engine, key).attempt(
+        request,
+        |station, challenge| {
+            if let Some(challenge) = challenge {
+                eprintln!("{}", prompt(challenge));
+            }
+            runtime.block_on(acquire(address, station, challenge, deadline))
+        },
+        now,
+    );
     let audit = if decision.audit_id.is_empty() {
         "not recorded".to_owned()
     } else {

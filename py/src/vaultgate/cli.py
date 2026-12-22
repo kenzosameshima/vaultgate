@@ -11,7 +11,9 @@ Enrolment runs the reference pipeline in this process, on a directory of
 images or on the camera configured in the pipeline file. Authentication asks
 the vision service for evidence over gRPC (start it with
 ``python -m vaultgate.vision_service``), so the decision never trusts the
-perception side.
+perception side. When the policy asks for a liveness challenge, the head turns to make
+are printed to standard error before the capture starts; standard output keeps its one
+line with the answer.
 
 ``remove`` erases a user and every template, after the user id is typed at a
 prompt or with ``--yes``. ``unlock`` clears the failures of exactly one key: a
@@ -39,6 +41,7 @@ from vaultgate.audit import AuditLog
 from vaultgate.database import connect
 from vaultgate.errors import VaultError, VaultGateError
 from vaultgate.identifiers import STATION_ID_RE, USER_ID_RE
+from vaultgate.issuing import prompt
 from vaultgate.log import configure_logging
 from vaultgate.model_store import ModelStore, load_manifest
 from vaultgate.pipeline.acquisition import DirectorySource
@@ -47,7 +50,7 @@ from vaultgate.pipeline.factory import build_frame_source, build_pipeline, check
 from vaultgate.pipeline.thresholds import load_thresholds
 from vaultgate.policy.config import Level, PolicyConfig, load_policy
 from vaultgate.policy.engine import PolicyEngine
-from vaultgate.v1 import auth_pb2
+from vaultgate.v1 import auth_pb2, evidence_pb2
 from vaultgate.vault import TemplateVault, create_key, load_key
 from vaultgate.vision_service import LoopbackRequiredError, VisionClient
 
@@ -140,8 +143,16 @@ def cmd_authenticate(args: argparse.Namespace) -> int:
         closing(_open_db(args)) as db,
         VisionClient(args.vision, timeout=args.timeout) as client,
     ):
+
+        def acquire(
+            station: str, challenge: evidence_pb2.LivenessChallenge | None
+        ) -> evidence_pb2.VisionEvidence:
+            if challenge is not None:
+                print(prompt(challenge), file=sys.stderr, flush=True)
+            return client.acquire(station, challenge)
+
         access = _controller(args, db, load_policy(args.policy))
-        decision = access.attempt(args.station, level, args.claim, client.acquire)
+        decision = access.attempt(args.station, level, args.claim, acquire)
     audit = f"audit record {decision.audit_id}" if decision.audit_id else "not recorded"
     if decision.granted:
         clearance = Level(decision.effective_level).key
@@ -226,7 +237,12 @@ def build_parser() -> argparse.ArgumentParser:
     auth.add_argument("--level", required=True, choices=LEVELS)
     auth.add_argument("--claim", type=user_id, help="claimed identity (required at minister)")
     auth.add_argument("--vision", default="127.0.0.1:50051", help="vision service address")
-    auth.add_argument("--timeout", type=float, default=2.0, help="vision deadline in seconds")
+    auth.add_argument(
+        "--timeout",
+        type=float,
+        default=2.0,
+        help="vision deadline in seconds; a liveness challenge adds its own duration",
+    )
 
     remove = commands.add_parser("remove", help="erase a user and all their templates")
     remove.set_defaults(func=cmd_remove)

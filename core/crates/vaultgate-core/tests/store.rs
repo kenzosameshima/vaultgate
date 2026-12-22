@@ -29,8 +29,11 @@ fn controller(path: &Path) -> AccessController {
     AccessController::new(connect(path).unwrap(), engine(), KEY)
 }
 
+/// An attempt of a decision vector, moved to level 1: these tests are about storage, and
+/// there no challenge is drawn, which a recorded capture could not answer.
 fn split(name: &str) -> (AuthRequest, Capture, i64) {
     let (mut request, now) = vector_request(name);
+    request.requested_level = Level::General as i32;
     let evidence = request.evidence.take().unwrap();
     (request, Capture::Evidence(Box::new(evidence)), now)
 }
@@ -118,11 +121,11 @@ fn a_grant_is_audited_and_failures_lock_out_across_processes() {
 
     for _ in 0..3 {
         let (request, capture, now) = split("level-3-wrong-face");
-        let denied = controller(&path).attempt(request, capture, now);
+        let denied = controller(&path).attempt(request, |_, _| capture, || now);
         assert_eq!(denied.reason(), DecisionReason::NoMatch);
     }
     let (request, capture, now) = split("level-3-verified");
-    let locked = controller(&path).attempt(request, capture, now);
+    let locked = controller(&path).attempt(request, |_, _| capture, || now);
     assert_eq!(locked.reason(), DecisionReason::LockedOut);
     assert_eq!(locked.audit_id, "5");
     assert!(
@@ -154,7 +157,7 @@ fn without_an_audit_record_a_grant_becomes_a_denial() {
         )
         .unwrap();
     let (request, capture, now) = split("level-3-verified");
-    let decision = access.attempt(request, capture, now);
+    let decision = access.attempt(request, |_, _| capture, || now);
     assert!(!decision.granted);
     assert_eq!(decision.reason(), DecisionReason::InternalError);
     assert_eq!(decision.audit_id, "");
@@ -165,9 +168,17 @@ fn capture_failures_are_audited_with_their_reason() {
     let path = temp_db("capture");
     let mut access = controller(&path);
     let (request, _, now) = split("level-3-verified");
-    let stale = access.attempt(request.clone(), Capture::Stale("nonce".into()), now);
+    let stale = access.attempt(
+        request.clone(),
+        |_, _| Capture::Stale("nonce".into()),
+        || now,
+    );
     assert_eq!(stale.reason(), DecisionReason::StaleEvidence);
-    let gone = access.attempt(request, Capture::Unavailable("timeout".into()), now);
+    let gone = access.attempt(
+        request,
+        |_, _| Capture::Unavailable("timeout".into()),
+        || now,
+    );
     assert_eq!(gone.reason(), DecisionReason::VisionUnavailable);
     assert_eq!(gone.audit_id, "2");
 }

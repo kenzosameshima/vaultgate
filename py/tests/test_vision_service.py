@@ -2,6 +2,7 @@
 
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterator
 from concurrent import futures
 from typing import cast
@@ -87,6 +88,41 @@ def test_each_acquisition_uses_a_fresh_nonce(serving: Serve) -> None:
         second = client.acquire("vault-door-1")
     assert first.challenge_nonce != second.challenge_nonce
     assert first.frame_id != second.frame_id
+
+
+class RecordingSource(SyntheticEvidenceSource):
+    """Answers a challenge with it, after ``delay_s``."""
+
+    def __init__(self, delay_s: float) -> None:
+        super().__init__()
+        self.delay_s = delay_s
+
+    def record(
+        self,
+        station_id: str,
+        challenge: evidence_pb2.LivenessChallenge,
+        stopped: Callable[[], bool],
+    ) -> evidence_pb2.VisionEvidence:
+        time.sleep(self.delay_s)
+        evidence = self.acquire(station_id)
+        evidence.liveness_trace.challenge.CopyFrom(challenge)
+        return evidence
+
+
+def test_a_challenge_is_sent_and_extends_the_deadline_by_its_duration(serving: Serve) -> None:
+    server = serving(RecordingSource(delay_s=0.8))
+    challenge = evidence_pb2.LivenessChallenge(
+        turns=[evidence_pb2.HEAD_TURN_LEFT, evidence_pb2.HEAD_TURN_RIGHT], max_duration_ms=5000
+    )
+    with VisionClient(server.address, timeout=0.3) as client:
+        evidence = client.acquire("vault-door-1", challenge)
+        assert evidence.liveness_trace.challenge == challenge
+        assert not client.acquire("vault-door-1").HasField("liveness_trace")
+
+        challenge.max_duration_ms = 100
+        with pytest.raises(VisionCallError) as err:
+            client.acquire("vault-door-1", challenge)
+    assert err.value.code == grpc.StatusCode.DEADLINE_EXCEEDED
 
 
 def test_get_info_reports_contract_and_models(serving: Serve) -> None:

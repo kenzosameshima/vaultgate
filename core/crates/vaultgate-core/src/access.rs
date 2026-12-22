@@ -1,9 +1,13 @@
 //! Access control around the pure policy, mirroring `vaultgate.access`:
 //!
 //! ```text
-//! evidence ─► BEGIN IMMEDIATE ─► load lockouts ─► decide ─► append audit record
-//!          ─► save lockouts ─► COMMIT ─► decision
+//! issue a challenge, if one is due ─► evidence
+//!   ─► BEGIN IMMEDIATE ─► load lockouts ─► decide ─► append audit record
+//!   ─► save lockouts ─► COMMIT ─► decision
 //! ```
+//!
+//! A liveness challenge gets an audit record of its own, committed before anyone sees
+//! it, so an attempt given up halfway still shows that it was issued.
 //!
 //! The decision, its audit record and the new lockout state commit together
 //! before the decision is returned. If that transaction fails the attempt is
@@ -12,12 +16,15 @@
 
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::{Value, json};
-use vaultgate_proto::v1::{AuthDecision, AuthRequest, DecisionReason, VisionEvidence};
+use vaultgate_proto::v1::{
+    AuthDecision, AuthRequest, DecisionReason, LivenessChallenge, VisionEvidence,
+};
 
 use crate::canonical::canonical_json;
 use crate::config::Level;
 use crate::engine::{PolicyEngine, Reason, TechniqueKey};
-use crate::lockout::{LockoutEntry, LockoutKey, Lockouts, Micros, from_iso, to_iso};
+use crate::issuing::draw;
+use crate::lockout::{LockoutEntry, LockoutKey, Lockouts, Micros, from_iso, to_iso, to_proto};
 use crate::store::{KEY_BYTES, StoreError, TemplateVault, append_audit};
 
 /// What capturing evidence for an attempt produced.
@@ -87,13 +94,25 @@ impl AccessController {
     }
 
     /// Runs one attempt: the decision is always audited, or the attempt denied.
+    ///
+    /// `acquire` captures evidence at a station; with a challenge, it tells the person and
+    /// records the answer. The challenge is drawn here: one already in `request` is
+    /// dropped, like any evidence.
     #[must_use]
     pub fn attempt(
         &mut self,
         mut request: AuthRequest,
-        capture: Capture,
-        now: Micros,
+        acquire: impl FnOnce(&str, Option<&LivenessChallenge>) -> Capture,
+        clock: impl Fn() -> Micros,
     ) -> AuthDecision {
+        request.evidence = None;
+        request.issued_challenge = None;
+        request.challenge_issued_at = None;
+        let capture = match self.issue_challenge(&mut request, clock()) {
+            Ok(()) => acquire(&request.station_id, request.issued_challenge.as_ref()),
+            // Fail closed: a challenge nobody recorded is not shown.
+            Err(error) => Capture::Failed(format!("challenge not issued: {error}")),
+        };
         let refusal = match capture {
             Capture::Evidence(evidence) => {
                 request.evidence = Some(*evidence);
@@ -103,7 +122,7 @@ impl AccessController {
             Capture::Unavailable(detail) => Some((Reason::VisionUnavailable, detail)),
             Capture::Failed(detail) => Some((Reason::InternalError, detail)),
         };
-        match self.record(&request, refusal, now) {
+        match self.record(&request, refusal, clock()) {
             Ok(decision) => decision,
             Err(_) => AuthDecision {
                 granted: false,
@@ -112,6 +131,44 @@ impl AccessController {
                 ..AuthDecision::default()
             },
         }
+    }
+
+    /// Draws and audits a challenge, then sets it in `request`, if the policy wants one.
+    fn issue_challenge(
+        &mut self,
+        request: &mut AuthRequest,
+        now: Micros,
+    ) -> Result<(), StoreError> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let lockouts = load_lockouts(&tx)?;
+        let Some(order) = self.engine.challenge_due(request, &lockouts, now) else {
+            return Ok(());
+        };
+        let challenge = draw(&order).map_err(|e| StoreError(format!("no randomness: {e}")))?;
+        let turns: Vec<&str> = challenge
+            .turns()
+            .map(|turn| turn.as_str_name().trim_start_matches("HEAD_TURN_"))
+            .collect();
+        append_audit(
+            &tx,
+            &json!({
+                "kind": "challenge",
+                "request_id": request.request_id,
+                "station_id": request.station_id,
+                "requested_level": request.requested_level,
+                "claimed_user_id": request.claimed_user_id.as_deref().filter(|c| !c.is_empty()),
+                "turns": turns,
+                "max_duration_ms": challenge.max_duration_ms,
+                "issued_at": to_iso(order.issued_at),
+                "policy_version": self.engine.policy_version,
+            }),
+        )?;
+        tx.commit()?;
+        request.issued_challenge = Some(challenge);
+        request.challenge_issued_at = Some(to_proto(order.issued_at));
+        Ok(())
     }
 
     fn record(

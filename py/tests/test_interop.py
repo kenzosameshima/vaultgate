@@ -127,11 +127,13 @@ def write_python_fixture(db: sqlite3.Connection) -> None:
     access.enrol("ana", Level.GENERAL, TOY, [ANA_FACE], now=NOW)
     access.enrol("minister", Level.MINISTER, TOY, [MINISTER_FACE], now=NOW)
     for _ in range(2):
-        access.attempt("door-1", Level.GENERAL, "ana", lambda s: evidence(STRANGER_FACE))
-    grant = access.attempt("door-1", Level.GENERAL, "minister", lambda s: evidence(MINISTER_FACE))
+        access.attempt("door-1", Level.GENERAL, "ana", lambda s, _c: evidence(STRANGER_FACE))
+    grant = access.attempt(
+        "door-1", Level.GENERAL, "minister", lambda s, _c: evidence(MINISTER_FACE)
+    )
     assert grant.granted
     access.enrol("bruno", Level.GENERAL, TOY, [BRUNO_FACE], now=NOW)
-    access.attempt("door-1", Level.GENERAL, "bruno", lambda s: evidence(STRANGER_FACE))
+    access.attempt("door-1", Level.GENERAL, "bruno", lambda s, _c: evidence(STRANGER_FACE))
     unlock(db, "door-1", "bruno", now=NOW)
     remove_user(db, "bruno", now=NOW)
     fixture = {

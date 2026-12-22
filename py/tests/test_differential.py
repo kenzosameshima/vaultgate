@@ -22,15 +22,21 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 from test_cli import ANA, REPO, STRANGER, FaceAtTheDoor, fake_pipeline
 from vaultgate import cli
+from vaultgate.issuing import prompt
+from vaultgate.v1 import evidence_pb2
 from vaultgate.vision_service import RunningServer, serve
 
 UNREACHABLE = "127.0.0.1:9"
+POLICY = REPO / "config" / "policy.yaml"
 # Fields that differ by construction: identifiers, clocks, the per-implementation
 # configuration digest and free text.
 VOLATILE = {"request_id", "decided_at", "config_digest", "detail"}
+# Each core draws its own turns, at its own time.
+DRAWN = {"turns", "issued_at"}
 
 
 def core_binary() -> Path:
@@ -69,6 +75,11 @@ SCENARIO = [
 ]
 
 
+# An unknown claim is asked like any other. Not reaching the service does not count;
+# three failures to answer lock.
+ASKED_FACES = ["none", "ana", "ana", "ana", "ana"]
+
+
 @pytest.fixture
 def images(tmp_path: Path) -> Path:
     """Textured stand-ins for photos; the fake pipeline finds one face in each."""
@@ -81,11 +92,21 @@ def images(tmp_path: Path) -> Path:
     return folder
 
 
-def options(home: Path) -> list[str]:
+def policy_that_asks(folder: Path, **liveness: object) -> Path:
+    """The shipped policy, made to ask for the challenge at level 1. Test-only: calibrated."""
+    policy = yaml.safe_load(POLICY.read_text(encoding="utf-8"))
+    policy["liveness"].update(status="calibrated", **liveness)
+    policy["levels"]["general"]["liveness"] = "required"
+    path = folder / "policy-that-asks.yaml"
+    path.write_text(yaml.safe_dump(policy), encoding="utf-8")
+    return path
+
+
+def options(home: Path, policy: Path = POLICY) -> list[str]:
     return [
         "--db", str(home / "vaultgate.db"),
         "--key", str(home / "templates.key"),
-        "--policy", str(REPO / "config" / "policy.yaml"),
+        "--policy", str(policy),
         "--thresholds", str(REPO / "config" / "thresholds.yaml"),
     ]  # fmt: skip
 
@@ -105,8 +126,17 @@ def events(home: Path) -> list[dict[str, Any]]:
     return [json.loads(text)["event"] for (text,) in rows]
 
 
+def prompt_of(issued: dict[str, Any]) -> str:
+    """The words shown for an audited challenge."""
+    turns = [evidence_pb2.HeadTurn.Value(f"HEAD_TURN_{turn}") for turn in issued["turns"]]
+    challenge = evidence_pb2.LivenessChallenge(
+        turns=turns, max_duration_ms=issued["max_duration_ms"]
+    )
+    return prompt(challenge) + "\n"
+
+
 def same_event(python: dict[str, Any], rust: dict[str, Any]) -> bool:
-    keys = (python.keys() | rust.keys()) - VOLATILE - {"score"}
+    keys = (python.keys() | rust.keys()) - VOLATILE - DRAWN - {"score"}
     if any(python.get(k) != rust.get(k) for k in keys):
         return False
     a, b = python.get("score"), rust.get("score")
@@ -131,17 +161,30 @@ def test_python_and_rust_decide_and_audit_alike(
     shutil.copytree(base, python_home)
     shutil.copytree(base, rust_home)
 
-    for level, claim, face in SCENARIO:
+    # The last attempts run under a policy that asks for a challenge the service ignores.
+    asking = policy_that_asks(tmp_path)
+    attempts = [(*attempt, POLICY) for attempt in SCENARIO]
+    attempts += [("general", "ghost", face, asking) for face in ASKED_FACES]
+    for level, claim, face, policy in attempts:
         args = attempt_args(level, claim, doors[face])
-        python_code = cli.main([*options(python_home), *args])
-        python_out = capsys.readouterr().out
+        python_code = cli.main([*options(python_home, policy), *args])
+        python = capsys.readouterr()
         rust = subprocess.run(
-            [binary, *options(rust_home), *args], capture_output=True, text=True, check=False
+            [binary, *options(rust_home, policy), *args],
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        assert (rust.returncode, rust.stdout) == (python_code, python_out), (args, rust.stderr)
+        assert (rust.returncode, rust.stdout) == (python_code, python.out), (args, rust.stderr)
+        for home, shown in ((python_home, python.err), (rust_home, rust.stderr)):
+            *_, issued, _ = events(home)
+            asked = policy is asking and "LOCKED_OUT" not in python.out
+            assert (issued["kind"] == "challenge") == asked
+            assert shown == (prompt_of(issued) if asked else ""), args
 
     python_events, rust_events = events(python_home), events(rust_home)
-    assert len(python_events) == len(rust_events) == 1 + len(SCENARIO)  # one enrolment
+    challenges = len(ASKED_FACES) - 1  # the last one is locked out
+    assert len(python_events) == len(rust_events) == 1 + len(attempts) + challenges
     for p, r in zip(python_events, rust_events, strict=True):
         assert same_event(p, r), (p, r)
 

@@ -2,15 +2,17 @@
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from liveness_fixtures import LEFT, RIGHT, Capture
 from policy_fixtures import (
     ANA_FACE,
+    BRUNO_FACE,
     MINISTER_FACE,
     NOW,
     POLICY,
@@ -19,7 +21,7 @@ from policy_fixtures import (
     engine,
     evidence,
 )
-from vaultgate.access import AccessController, capture_templates
+from vaultgate.access import AccessController, Acquire, capture_templates
 from vaultgate.audit import AuditLog
 from vaultgate.database import connect
 from vaultgate.errors import AcquisitionError
@@ -64,12 +66,14 @@ def enrolled(controller: Open) -> Open:
     return controller
 
 
-def showing(face: np.ndarray) -> Callable[[str], evidence_pb2.VisionEvidence]:
-    return lambda station: evidence(face, station_id=station)
+def showing(face: np.ndarray) -> Acquire:
+    return lambda station, _: evidence(face, station_id=station)
 
 
-def failing(error: Exception) -> Callable[[str], evidence_pb2.VisionEvidence]:
-    def acquire(station: str) -> evidence_pb2.VisionEvidence:
+def failing(error: BaseException) -> Acquire:
+    def acquire(
+        station: str, challenge: evidence_pb2.LivenessChallenge | None
+    ) -> evidence_pb2.VisionEvidence:
         raise error
 
     return acquire
@@ -187,6 +191,170 @@ def test_a_refused_enrolment_writes_nothing(controller: Open, db_path: Path) -> 
 
     assert [user.user_id for user in TemplateVault(access.db, KEY).users()] == ["ana"]
     assert len(audit_events(db_path)) == 1
+
+
+# --- issuing the liveness challenge ------------------------------------------------------
+
+
+class Door:
+    """A camera and a person who does what they are asked, or what ``instead`` says.
+
+    The clock moves on while they do it, as the evidence must follow the challenge.
+    """
+
+    def __init__(
+        self,
+        instead: Callable[[Sequence[int]], Sequence[int]] = lambda turns: turns,
+        takes: timedelta = timedelta(seconds=10),
+    ) -> None:
+        self.now = NOW
+        self._takes = takes
+        self.asked: list[evidence_pb2.LivenessChallenge | None] = []
+        self._instead = instead
+
+    def __call__(
+        self, station: str, challenge: evidence_pb2.LivenessChallenge | None
+    ) -> evidence_pb2.VisionEvidence:
+        self.asked.append(challenge)
+        self.now += self._takes
+        turns = list(challenge.turns) if challenge else []
+        capture = Capture(
+            self._instead(turns),
+            asked=turns,
+            face=BRUNO_FACE,
+            max_duration_ms=challenge.max_duration_ms if challenge else 1,
+            now=self.now,
+        )
+        ev = capture.request().evidence
+        ev.station_id = station
+        return ev
+
+
+@pytest.fixture
+def bruno(db_path: Path) -> Iterator[Callable[[Door], AccessController]]:
+    """A controller on the door's clock; bruno may enter level 2, which asks for liveness."""
+    db = connect(db_path)
+
+    def open_controller(door: Door) -> AccessController:
+        return AccessController(db, engine(clock=lambda: door.now), TemplateVault(db, KEY))
+
+    open_controller(Door()).enrol("bruno", Level.DIRECTOR, TOY, [BRUNO_FACE], now=NOW)
+    yield open_controller
+    db.close()
+
+
+Bruno = Callable[[Door], AccessController]
+
+
+def other_way(turns: Sequence[int]) -> list[int]:
+    return [LEFT if turn == RIGHT else RIGHT for turn in turns]
+
+
+def test_the_challenge_sent_is_the_one_scored_and_audited(bruno: Bruno, db_path: Path) -> None:
+    door = Door()
+    decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door)
+
+    assert decision.granted
+    (challenge,) = door.asked
+    assert challenge is not None
+    _, issued, decided = audit_events(db_path)
+    names = {LEFT: "LEFT", RIGHT: "RIGHT"}
+    assert issued == {
+        "kind": "challenge",
+        "request_id": decision.request_id,
+        "station_id": "door-1",
+        "requested_level": 2,
+        "claimed_user_id": "bruno",
+        "turns": [names[turn] for turn in challenge.turns],
+        "max_duration_ms": 6000,
+        "issued_at": NOW.isoformat(),
+        "policy_version": "policy p.1; thresholds t.1",
+    }
+    assert (decided["kind"], decided["request_id"]) == ("decision", decision.request_id)
+    assert decision.audit_id == "3"
+
+
+def test_a_level_without_liveness_is_not_asked(bruno: Bruno, db_path: Path) -> None:
+    door = Door()
+    assert bruno(door).attempt("door-1", Level.GENERAL, "bruno", door).granted
+    assert door.asked == [None]
+    assert [event["kind"] for event in audit_events(db_path)] == ["enrolment", "decision"]
+
+
+def test_failing_the_challenge_locks_and_a_locked_person_is_not_asked(
+    bruno: Bruno, db_path: Path
+) -> None:
+    door = Door(instead=other_way)
+    reasons = [
+        bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door).reason for _ in range(4)
+    ]
+    assert reasons == [auth_pb2.DECISION_REASON_LIVENESS_FAILED] * 3 + [
+        auth_pb2.DECISION_REASON_LOCKED_OUT
+    ]
+    assert [challenge is not None for challenge in door.asked] == [True, True, True, False]
+    kinds = [event["kind"] for event in audit_events(db_path)]
+    assert kinds == ["enrolment", *["challenge", "decision"] * 3, "decision"]
+
+
+def test_the_service_cannot_choose_the_challenge(bruno: Bruno) -> None:
+    """It answers a challenge of its own perfectly, and says so in the trace."""
+    door = Door()
+
+    def acquire(
+        station: str, challenge: evidence_pb2.LivenessChallenge | None
+    ) -> evidence_pb2.VisionEvidence:
+        assert challenge is not None
+        return door(
+            station,
+            evidence_pb2.LivenessChallenge(
+                turns=[*challenge.turns, LEFT], max_duration_ms=challenge.max_duration_ms
+            ),
+        )
+
+    decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", acquire)
+    assert decision.reason == auth_pb2.DECISION_REASON_LIVENESS_FAILED
+
+
+def test_an_answer_filmed_before_the_challenge_was_issued_is_refused(
+    bruno: Bruno, db_path: Path
+) -> None:
+    door = Door(takes=timedelta(0))
+    decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door)
+    assert decision.reason == auth_pb2.DECISION_REASON_LIVENESS_FAILED
+    detail = audit_events(db_path)[-1]["detail"]
+    assert detail == "the trace starts before the challenge was issued"
+
+
+def test_an_unavailable_service_does_not_count_but_leaves_the_challenge_in_the_audit(
+    bruno: Bruno, db_path: Path
+) -> None:
+    door = Door()
+    gone = failing(VisionCallError("Acquire failed with DEADLINE_EXCEEDED", None))
+    for _ in range(4):
+        decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", gone)
+        assert decision.reason == auth_pb2.DECISION_REASON_VISION_UNAVAILABLE
+    assert [e["kind"] for e in audit_events(db_path)].count("challenge") == 4
+    assert bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door).granted
+
+
+def test_an_attempt_given_up_after_the_prompt_leaves_the_challenge_in_the_audit(
+    bruno: Bruno, db_path: Path
+) -> None:
+    with pytest.raises(KeyboardInterrupt):
+        bruno(Door()).attempt("door-1", Level.DIRECTOR, "bruno", failing(KeyboardInterrupt()))
+    assert [event["kind"] for event in audit_events(db_path)] == ["enrolment", "challenge"]
+
+
+def test_a_challenge_that_cannot_be_audited_is_not_shown(bruno: Bruno, db_path: Path) -> None:
+    door = Door()
+    access = bruno(door)
+    access.db.execute(
+        "CREATE TRIGGER audit_full BEFORE INSERT ON audit "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    decision = access.attempt("door-1", Level.DIRECTOR, "bruno", door)
+    assert decision.reason == auth_pb2.DECISION_REASON_INTERNAL_ERROR
+    assert door.asked == []
 
 
 # --- capturing enrolment templates ------------------------------------------------------

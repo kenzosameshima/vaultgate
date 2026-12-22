@@ -1,12 +1,15 @@
 """The vaultgate command line, end to end: init, enrol, authenticate over gRPC, verify the audit."""
 
 import io
+import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 from vaultgate import cli
 from vaultgate.database import connect
@@ -197,6 +200,43 @@ def test_levels_that_require_liveness_deny_today(
     )  # fmt: skip
     assert code == 1
     assert out.startswith("DENIED LIVENESS_FAILED")
+
+
+@pytest.fixture
+def asks_at_level_1(home: list[str], tmp_path: Path) -> list[str]:
+    """The options with a test-only policy: calibrated, and level 1 asks for the challenge."""
+    path = Path(home[home.index("--policy") + 1])
+    policy = yaml.safe_load(path.read_text(encoding="utf-8"))
+    policy["liveness"]["status"] = "calibrated"
+    policy["levels"]["general"]["liveness"] = "required"
+    changed = tmp_path / "policy.yaml"
+    changed.write_text(yaml.safe_dump(policy), encoding="utf-8")
+    return [str(changed) if option == str(path) else option for option in home]
+
+
+def test_the_turns_are_shown_on_stderr_and_stdout_keeps_its_line(
+    capsys: pytest.CaptureFixture[str],
+    with_ana: list[str],
+    asks_at_level_1: list[str],
+    door: list[RunningServer],
+    tmp_path: Path,
+) -> None:
+    attempt = ["authenticate", "--station", "door-1", "--level", "general", "--vision"]
+    address = vision(door, ANA)
+    assert run(capsys, *with_ana, *attempt, address)[2] == ""  # the shipped policy asks nothing
+
+    code, out, err = run(capsys, *asks_at_level_1, *attempt, address)
+    # This source records no trace, so the challenge is not met.
+    assert (code, out) == (1, "DENIED LIVENESS_FAILED; audit record 4\n")
+    db = connect(tmp_path / "db" / "vaultgate.db")
+    try:
+        (record,) = db.execute("SELECT record FROM audit WHERE seq = 3").fetchone()
+    finally:
+        db.close()
+    turns = json.loads(record)["event"]["turns"]
+    shown = re.findall(r"^  (\d)\. to your own (left|right)$", err, re.MULTILINE)
+    assert shown == [(str(n), turn.lower()) for n, turn in enumerate(turns, start=1)]
+    assert len(shown) == 3
 
 
 def test_an_unreachable_vision_service_denies(

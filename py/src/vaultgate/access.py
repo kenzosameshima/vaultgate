@@ -1,7 +1,11 @@
 """Access control around the pure policy: evidence in, an audited decision out.
 
-    acquire evidence ─► BEGIN IMMEDIATE ─► load lockouts ─► decide
-                     ─► append the audit record ─► save lockouts ─► COMMIT ─► decision
+    issue a challenge, if one is due ─► acquire evidence
+      ─► BEGIN IMMEDIATE ─► load lockouts ─► decide
+      ─► append the audit record ─► save lockouts ─► COMMIT ─► decision
+
+A liveness challenge gets an audit record of its own, committed before anyone sees it,
+so an attempt given up halfway still shows that it was issued.
 
 The decision, its audit record and the new lockout state are committed as one
 transaction before the decision is returned. If anything in that transaction
@@ -25,6 +29,7 @@ from vaultgate.audit import AuditLog
 from vaultgate.canonical import canonical_json
 from vaultgate.database import transaction
 from vaultgate.errors import AcquisitionError
+from vaultgate.issuing import draw
 from vaultgate.pipeline.acquisition import FrameSource
 from vaultgate.pipeline.pipeline import FaceAnalysis, FacePipeline, to_evidence
 from vaultgate.pipeline.types import Embedding
@@ -39,7 +44,8 @@ from vaultgate.vision_service.errors import StaleEvidenceError, VisionServiceErr
 
 log = logging.getLogger(__name__)
 
-type Acquire = Callable[[str], evidence_pb2.VisionEvidence]
+# Captures evidence at a station; with a challenge, tells the person and records the answer.
+type Acquire = Callable[[str, evidence_pb2.LivenessChallenge | None], evidence_pb2.VisionEvidence]
 
 
 class AccessController:
@@ -85,15 +91,7 @@ class AccessController:
         )
         if claim is not None:
             request.claimed_user_id = claim
-        refusal: tuple[Reason, str] | None = None
-        try:
-            request.evidence.CopyFrom(acquire(station_id))
-        except StaleEvidenceError as exc:
-            refusal = (Reason.STALE_EVIDENCE, str(exc))
-        except VisionServiceError as exc:
-            refusal = (Reason.VISION_UNAVAILABLE, str(exc))
-        except Exception as exc:  # noqa: BLE001 - fail closed: no evidence, no access
-            refusal = (Reason.INTERNAL_ERROR, f"capture failed: {type(exc).__name__}")
+        refusal = self._capture(request, acquire)
         try:
             with transaction(self.db):
                 lockouts = load_lockouts(self.db)
@@ -111,6 +109,52 @@ class AccessController:
                 request_id=request.request_id,
             )
         return decision.to_proto(audit_id=str(audit_id))
+
+    def _capture(
+        self, request: auth_pb2.AuthRequest, acquire: Acquire
+    ) -> tuple[Reason, str] | None:
+        """Fill in the challenge, if one is due, and the evidence; or say why there is none."""
+        try:
+            self._issue_challenge(request)
+        except Exception as exc:  # fail closed: a challenge nobody recorded is not shown
+            log.exception("challenge not issued", extra={"request_id": request.request_id})
+            return Reason.INTERNAL_ERROR, f"challenge not issued: {type(exc).__name__}"
+        challenge = request.issued_challenge if request.HasField("issued_challenge") else None
+        try:
+            request.evidence.CopyFrom(acquire(request.station_id, challenge))
+        except StaleEvidenceError as exc:
+            return Reason.STALE_EVIDENCE, str(exc)
+        except VisionServiceError as exc:
+            return Reason.VISION_UNAVAILABLE, str(exc)
+        except Exception as exc:  # noqa: BLE001 - fail closed: no evidence, no access
+            return Reason.INTERNAL_ERROR, f"capture failed: {type(exc).__name__}"
+        return None
+
+    def _issue_challenge(self, request: auth_pb2.AuthRequest) -> None:
+        """Draw and audit a challenge, then set it in ``request``, if the policy wants one."""
+        with transaction(self.db):
+            order = self._engine.challenge_due(request, load_lockouts(self.db))
+            if order is None:
+                return
+            challenge = draw(order)
+            self._audit.append(
+                {
+                    "kind": "challenge",
+                    "request_id": request.request_id,
+                    "station_id": request.station_id,
+                    "requested_level": request.requested_level,
+                    "claimed_user_id": request.claimed_user_id or None,
+                    "turns": [
+                        evidence_pb2.HeadTurn.Name(turn).removeprefix("HEAD_TURN_")
+                        for turn in challenge.turns
+                    ],
+                    "max_duration_ms": challenge.max_duration_ms,
+                    "issued_at": order.issued_at.isoformat(),
+                    "policy_version": self._engine.policy_version,
+                }
+            )
+        request.issued_challenge.CopyFrom(challenge)
+        request.challenge_issued_at.FromDatetime(order.issued_at)
 
 
 # --- lockout state at rest ----------------------------------------------------------------

@@ -48,7 +48,7 @@ def attempt(
 ) -> str:
     """The reason of one level-1 attempt at ``station``."""
     decision = controller(db).attempt(
-        station, Level.GENERAL, claim, lambda s: evidence(face, station_id=s)
+        station, Level.GENERAL, claim, lambda s, _c: evidence(face, station_id=s)
     )
     return auth_pb2.DecisionReason.Name(decision.reason).removeprefix("DECISION_REASON_")
 
