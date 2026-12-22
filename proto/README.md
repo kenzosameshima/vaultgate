@@ -16,7 +16,10 @@ and `test` do it automatically.
 ## Files
 
 - `vaultgate/v1/evidence.proto`: `VisionEvidence`, what the vision service
-  measured (embedding, face count, quality, liveness, model identifiers).
+  measured (embedding, face count, quality, liveness, model identifiers), and
+  the liveness challenge and trace
+  ([ADR 0013](../docs/adr/0013-liveness-is-a-head-turn-challenge-scored-by-the-core.md)).
+  No service records a trace and no core issues a challenge yet.
 - `vaultgate/v1/auth.proto`: `AuthRequest` and `AuthDecision`, the input and
   output of the access policy, plus `AccessLevel` and `DecisionReason`.
 - `vaultgate/v1/vision_service.proto`: the `VisionService` gRPC API.

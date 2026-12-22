@@ -65,6 +65,122 @@
       }
     },
     {
+      "name": "auth_request_with_liveness_trace",
+      "message": "vaultgate.v1.AuthRequest",
+      "wire_base64": "CgZyZXEtNDQSDHZhdWx0LWRvb3ItMhgCKrECCgpmcmFtZS0wMDAzGiAgISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+PyIMdmF1bHQtZG9vci0yKAE6CAAAAD8AAAA/YANy5AEKBwoCAQIQ8C4SDAjA4OvXBhCAyrXuARpgEAEaFA0AAPBCFQAAoEIdAADAQiUAAOBCIjwKCg0AABZDFQAA8EISCg0AAD5DFQAA8EIaCg0AACpDFQAADkMiCg0AABpDFQAAJEMqCg0AADpDFQAAJEMqCAAAAD8AAAA/GgQIKBACGmMIhAcQARoUDQAA8EIVAACgQh0AAMBCJQAA4EIiPAoKDQAAFkMVAADwQhIKDQAAPkMVAADwQhoKDQCANkMVAAAOQyIKDQAAGkMVAAAkQyoKDQAAOkMVAAAkQyoIAAAAPwAAgD4yBwoCAQIQ8C46BgjA4OvXBg==",
+      "expected": {
+        "request_id": "req-44",
+        "station_id": "vault-door-2",
+        "requested_level": "ACCESS_LEVEL_DIRECTOR",
+        "evidence": {
+          "frame_id": "frame-0003",
+          "challenge_nonce": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+          "station_id": "vault-door-2",
+          "face_count": 1,
+          "embedding": [
+            0.5,
+            0.5
+          ],
+          "liveness_method": "LIVENESS_METHOD_ACTIVE_CHALLENGE",
+          "liveness_trace": {
+            "challenge": {
+              "turns": [
+                "HEAD_TURN_LEFT",
+                "HEAD_TURN_RIGHT"
+              ],
+              "max_duration_ms": 6000
+            },
+            "started_at": "2026-11-16T12:00:00.500Z",
+            "frames": [
+              {
+                "face_count": 1,
+                "bbox": {
+                  "x": 120.0,
+                  "y": 80.0,
+                  "width": 96.0,
+                  "height": 112.0
+                },
+                "landmarks": {
+                  "right_eye": {
+                    "x": 150.0,
+                    "y": 120.0
+                  },
+                  "left_eye": {
+                    "x": 190.0,
+                    "y": 120.0
+                  },
+                  "nose": {
+                    "x": 170.0,
+                    "y": 142.0
+                  },
+                  "right_mouth": {
+                    "x": 154.0,
+                    "y": 164.0
+                  },
+                  "left_mouth": {
+                    "x": 186.0,
+                    "y": 164.0
+                  }
+                },
+                "embedding": [
+                  0.5,
+                  0.5
+                ]
+              },
+              {
+                "offset_ms": 40,
+                "face_count": 2
+              },
+              {
+                "offset_ms": 900,
+                "face_count": 1,
+                "bbox": {
+                  "x": 120.0,
+                  "y": 80.0,
+                  "width": 96.0,
+                  "height": 112.0
+                },
+                "landmarks": {
+                  "right_eye": {
+                    "x": 150.0,
+                    "y": 120.0
+                  },
+                  "left_eye": {
+                    "x": 190.0,
+                    "y": 120.0
+                  },
+                  "nose": {
+                    "x": 182.5,
+                    "y": 142.0
+                  },
+                  "right_mouth": {
+                    "x": 154.0,
+                    "y": 164.0
+                  },
+                  "left_mouth": {
+                    "x": 186.0,
+                    "y": 164.0
+                  }
+                },
+                "embedding": [
+                  0.5,
+                  0.25
+                ]
+              }
+            ]
+          }
+        },
+        "issued_challenge": {
+          "turns": [
+            "HEAD_TURN_LEFT",
+            "HEAD_TURN_RIGHT"
+          ],
+          "max_duration_ms": 6000
+        },
+        "challenge_issued_at": "2026-11-16T12:00:00Z"
+      }
+    },
+    {
       "name": "auth_decision_level_denied",
       "message": "vaultgate.v1.AuthDecision",
       "wire_base64": "EAcaCWFuYWx5c3QtNyABLQAAED81AADAPjoMYXVkaXQtMDAwMTIzQgYIweDr1wZKCTIwMjYuMTEuMFIGcmVxLTQz",

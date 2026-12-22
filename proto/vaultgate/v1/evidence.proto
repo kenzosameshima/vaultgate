@@ -48,7 +48,68 @@ enum LivenessMethod {
   LIVENESS_METHOD_ACTIVE_CHALLENGE = 3;
 }
 
-// One capture analysed by the vision service.
+// A head turn, named from the subject's side: LEFT means the subject turns their
+// head towards their own left shoulder.
+enum HeadTurn {
+  // Never valid; a challenge that contains it cannot be met.
+  HEAD_TURN_UNSPECIFIED = 0;
+  HEAD_TURN_LEFT = 1;
+  HEAD_TURN_RIGHT = 2;
+}
+
+// Head turns the subject must perform, drawn at random by the core for one
+// request. The subject starts and ends facing the camera.
+message LivenessChallenge {
+  // In the order they must be performed.
+  repeated HeadTurn turns = 1;
+  // Longest capture the core accepts, from the first frame to the last.
+  uint32 max_duration_ms = 2;
+}
+
+// A point in pixel coordinates of the acquired frame.
+message Point {
+  float x = 1;
+  float y = 2;
+}
+
+// The five points found by the detector. Right and left are the subject's.
+message FaceLandmarks {
+  Point right_eye = 1;
+  Point left_eye = 2;
+  Point nose = 3;
+  Point right_mouth = 4;
+  Point left_mouth = 5;
+}
+
+// What was measured in one frame of a liveness capture.
+message LivenessFrame {
+  // Time since LivenessTrace.started_at.
+  uint32 offset_ms = 1;
+  uint32 face_count = 2;
+  // Unset unless face_count is 1.
+  BoundingBox bbox = 3;
+  // Unset unless face_count is 1 and the detector reports landmarks.
+  FaceLandmarks landmarks = 4;
+  // Set on key frames only: the first frame, the furthest point of each turn
+  // and the last frame. The core compares them to check that one person
+  // performed the whole challenge.
+  repeated float embedding = 5;
+}
+
+// Measurements of a whole liveness capture. It carries no verdict: the core
+// decides whether the challenge was met.
+message LivenessTrace {
+  // The challenge the capture answers, echoed verbatim.
+  LivenessChallenge challenge = 1;
+  // When the first frame was captured, according to the vision service clock.
+  google.protobuf.Timestamp started_at = 2;
+  // Every analysed frame, in capture order.
+  repeated LivenessFrame frames = 3;
+}
+
+// One capture analysed by the vision service. For a liveness capture, the frame
+// described by the fields other than `liveness_trace` is the last one, in which
+// the subject faces the camera again.
 message VisionEvidence {
   // Unique identifier of the analysed frame, for audit correlation.
   string frame_id = 1;
@@ -77,4 +138,6 @@ message VisionEvidence {
   // Liveness method and score; the score is in [0, 1].
   LivenessMethod liveness_method = 12;
   float liveness_score = 13;
+  // Set only when the request carried a challenge and the service performed it.
+  LivenessTrace liveness_trace = 14;
 }

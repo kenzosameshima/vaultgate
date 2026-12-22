@@ -14,7 +14,8 @@ use base64::engine::general_purpose::STANDARD;
 use prost::Message;
 use serde_json::Value;
 use vaultgate_proto::v1::{
-    AccessLevel, AuthDecision, AuthRequest, DecisionReason, LivenessMethod, VisionEvidence,
+    AccessLevel, AuthDecision, AuthRequest, DecisionReason, HeadTurn, LivenessMethod,
+    VisionEvidence,
 };
 
 const VECTORS: &str = include_str!("../../../../proto/testdata/vectors.json");
@@ -94,6 +95,25 @@ fn level_three_request_carries_the_claimed_identity() {
     assert_eq!(request.claimed_user_id.as_deref(), Some("minister"));
     let evidence = request.evidence.unwrap();
     assert_eq!(evidence.liveness_method(), LivenessMethod::Blink);
+}
+
+#[test]
+fn liveness_trace_answers_the_issued_challenge() {
+    let (wire, _) = vector("auth_request_with_liveness_trace");
+    let request = AuthRequest::decode(wire.as_slice()).unwrap();
+    let issued = request.issued_challenge.unwrap();
+    assert_eq!(
+        issued.turns().collect::<Vec<_>>(),
+        [HeadTurn::Left, HeadTurn::Right]
+    );
+    assert!(request.challenge_issued_at.is_some());
+    let trace = request.evidence.unwrap().liveness_trace.unwrap();
+    assert_eq!(trace.challenge, Some(issued));
+    assert_eq!(trace.frames.len(), 3);
+    assert!(trace.frames[1].landmarks.is_none());
+    let nose = trace.frames[2].landmarks.unwrap().nose.unwrap();
+    assert!((nose.x - 182.5).abs() < f32::EPSILON);
+    assert_eq!(trace.frames[2].offset_ms, 900);
 }
 
 #[test]

@@ -50,6 +50,7 @@ pub async fn acquire(address: SocketAddr, station_id: &str, timeout: Duration) -
     let request = AcquireRequest {
         challenge_nonce: nonce.to_vec(),
         station_id: station_id.to_owned(),
+        liveness_challenge: None,
     };
     let response = match VisionServiceClient::new(channel).acquire(request).await {
         Ok(response) => response.into_inner(),
