@@ -313,9 +313,8 @@ def task_test(args: argparse.Namespace) -> list[str]:
             log("differential test: Python CLI against the Rust binary")
             generate_proto()
             env = {"VAULTGATE_REQUIRE_CORE": "1"} if strict else None
-            run(
-                uv_run("pytest", "py/tests/test_differential.py", "-p", "no:cacheprovider"), env=env
-            )
+            tests = ["py/tests/test_differential.py", "py/tests/test_admin_core.py"]
+            run(uv_run("pytest", *tests, "-p", "no:cacheprovider"), env=env)
     if "cpp" in selected:
         log("C++ build and tests")
         note = build_vision(strict=strict, run_tests=True)
