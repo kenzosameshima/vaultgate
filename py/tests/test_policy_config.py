@@ -222,9 +222,10 @@ def test_committed_policy_is_coherent_with_committed_thresholds() -> None:
     check_level_coherence(policy, load_thresholds(REPO_CONFIG / "thresholds.yaml"))
 
 
-def test_the_shipped_challenge_is_uncalibrated_and_level_three_stays_closed() -> None:
+def test_the_shipped_challenge_is_uncalibrated_and_levels_two_and_three_stay_closed() -> None:
     policy = load_policy(REPO_CONFIG / "policy.yaml")
     assert policy.liveness.status is CheckStatus.UNCALIBRATED
     assert policy.levels.general.liveness is LivenessRequirement.OPTIONAL
-    assert policy.levels.director.liveness is LivenessRequirement.REQUIRED
-    assert policy.levels.minister.liveness is LivenessRequirement.REQUIRED_WITH_SECOND_FACTOR
+    closed = LivenessRequirement.REQUIRED_WITH_SECOND_FACTOR
+    assert policy.levels.director.liveness is closed
+    assert policy.levels.minister.liveness is closed

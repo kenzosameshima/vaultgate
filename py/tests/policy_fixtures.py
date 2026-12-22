@@ -11,8 +11,8 @@ from vaultgate.policy.engine import PolicyEngine
 from vaultgate.policy.gallery import EnrolledUser, InMemoryGallery
 from vaultgate.v1 import auth_pb2, evidence_pb2
 
-# Test-only: a calibrated challenge, and level 3 with the requirement of level 2 so
-# that grants by 1:1 verification stay testable. The shipped policy has neither.
+# Test-only: a calibrated challenge that opens levels 2 and 3, so that its scoring and
+# the gates after it stay testable. The shipped policy does neither.
 LIVENESS = {
     "status": "calibrated",
     "max_duration_ms": 6000,
@@ -126,13 +126,17 @@ UNCALIBRATED = PolicyConfig.model_validate(
     {**POLICY.model_dump(mode="json"), "liveness": {**LIVENESS, "status": "uncalibrated"}}
 )
 _LEVELS = POLICY.model_dump(mode="json")["levels"]
-# A calibrated challenge, with level 3 asking for the second factor that does not exist.
+# A calibrated challenge under the shipped requirements: levels 2 and 3 ask for the second
+# factor that does not exist.
 SECOND_FACTOR = PolicyConfig.model_validate(
     {
         **POLICY.model_dump(mode="json"),
         "levels": {
             **_LEVELS,
-            "minister": {**_LEVELS["minister"], "liveness": "required_with_second_factor"},
+            **{
+                level: {**_LEVELS[level], "liveness": "required_with_second_factor"}
+                for level in ("director", "minister")
+            },
         },
     }
 )

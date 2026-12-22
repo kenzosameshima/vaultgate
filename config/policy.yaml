@@ -5,7 +5,7 @@
 # `version` on every change; decisions record it together with a hash of this file's
 # content and of config/thresholds.yaml.
 schema_version: 1
-version: "2026.12.0"
+version: "2026.12.1"
 
 evidence:
   max_age_s: 5
@@ -55,9 +55,10 @@ liveness:
 # levels (docs/adr/0008).
 #
 # `liveness`, from weakest to strongest: `optional`; `required` (the challenge);
-# `required_with_second_factor`, which nothing satisfies yet, so level 3 stays
-# closed even with a calibrated challenge. Level 2 denies until the challenge is
-# calibrated; level 1 will require it then.
+# `required_with_second_factor`, which nothing satisfies yet, so levels 2 and 3 stay
+# closed even with a calibrated challenge: photos or a video of the victim on a screen
+# can answer it. Level 1 will require the challenge once it is calibrated, because it
+# stops prints (docs/adr/0013).
 levels:
   general:
     operating_point: reference
@@ -66,7 +67,7 @@ levels:
   director:
     operating_point: reference
     min_margin: 0.05
-    liveness: required
+    liveness: required_with_second_factor
   minister:
     operating_point: reference
     min_margin: 0.05
