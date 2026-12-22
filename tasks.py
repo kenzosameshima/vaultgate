@@ -7,6 +7,7 @@ Run from the repository root:
     uv run tasks.py fetch-models   download and verify the pinned model weights
     uv run tasks.py eval           evaluate on LFW (downloads ~180 MB once); writes docs/metrics.md
     uv run tasks.py parity         compare the C++ and Python pipelines on LFW (docs/parity.md)
+    uv run tasks.py serve          run the C++ vision service (options go to the binary)
     uv run tasks.py lint           every pre-commit hook on all files, plus cargo clippy
     uv run tasks.py fmt            apply all formatters
     uv run tasks.py test           Python, Rust and C++ tests
@@ -33,6 +34,11 @@ VISION = ROOT / "vision"
 PROGRAM_FILES_X86 = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
 VSWHERE = PROGRAM_FILES_X86 / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
 CMAKE_PRESET = "windows-msvc" if os.name == "nt" else "linux"
+VISION_BINARY = (
+    VISION / "build" / CMAKE_PRESET / "Release" / "vaultgate-vision.exe"
+    if os.name == "nt"
+    else VISION / "build" / CMAKE_PRESET / "vaultgate-vision"
+)
 
 Task = Callable[[argparse.Namespace], list[str]]
 
@@ -341,6 +347,16 @@ def task_build_vision(args: argparse.Namespace) -> list[str]:
     return [note] if note else []
 
 
+def task_serve(args: argparse.Namespace) -> list[str]:
+    if not VISION_BINARY.is_file():
+        # Never fall back to the Python service: which one runs must be explicit.
+        raise TaskError(
+            f"no vaultgate-vision binary at {VISION_BINARY}; run `uv run tasks.py build-vision`"
+        )
+    run([VISION_BINARY, *args.options])
+    return []
+
+
 def task_ci(args: argparse.Namespace) -> list[str]:
     strict_args = argparse.Namespace(strict=True, only=None, coverage=args.coverage)
     return task_lint(strict_args) + task_test(strict_args)
@@ -355,8 +371,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
-    def add(name: str, func: Task, text: str) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, help=text, description=text)
+    def add(name: str, func: Task, text: str, *, add_help: bool = True) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=text, description=text, add_help=add_help)
         sub.set_defaults(func=func)
         return sub
 
@@ -366,6 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("eval", task_eval, "evaluate on LFW and write docs/metrics.md and docs/figures/roc.svg")
     add("parity", task_parity, "compare the C++ and Python pipelines on LFW; writes docs/parity.md")
     add("fmt", task_fmt, "apply all formatters")
+    # Options, --help included, go to vaultgate-vision.
+    add("serve", task_serve, "run the C++ vision service", add_help=False)
     for sub in (
         add("lint", task_lint, "run every pre-commit hook on all files, plus cargo clippy"),
         add("build-core", task_build_core, "build the Rust workspace"),
@@ -382,7 +400,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args, options = parser.parse_known_args(argv)
+    if options and args.func is not task_serve:
+        parser.error(f"unrecognized arguments: {' '.join(options)}")
+    args.options = options
     try:
         skipped: list[str] = args.func(args)
     except TaskError as exc:
