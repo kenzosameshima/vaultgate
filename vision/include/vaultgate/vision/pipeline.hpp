@@ -85,7 +85,8 @@ class FaceAligner {
   double margin_;
 };
 
-// Raised when a model file is missing or fails its integrity check.
+// Raised when a model file is missing or fails its integrity check, or when the configured
+// model cannot do what a request needs.
 class ModelError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;

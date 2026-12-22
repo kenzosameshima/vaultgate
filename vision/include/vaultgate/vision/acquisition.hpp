@@ -51,6 +51,9 @@ class FrameSource {
   virtual ~FrameSource() = default;
 
   [[nodiscard]] virtual Frame read() = 0;
+  // Drops frames captured before this call that read() would still return. Files are read on
+  // demand, so by default nothing is buffered.
+  virtual void discard_buffered() {}
   virtual void close() {}
 };
 
@@ -113,6 +116,10 @@ struct WebcamOptions {
   std::optional<int> height;
 };
 
+// Frames a camera driver may have queued before a request (V4L2 queues 4 through OpenCV). An
+// assumption about the driver: a deeper queue would leave old frames behind.
+inline constexpr int kBufferedFrames = 5;
+
 // Grabs frames from a local camera, opened on first use and released by close().
 class WebcamSource final : public FrameSource {
  public:
@@ -124,6 +131,8 @@ class WebcamSource final : public FrameSource {
   WebcamSource& operator=(WebcamSource&&) = delete;
 
   [[nodiscard]] Frame read() override;
+  // OpenCV cannot tell how old a frame is, so kBufferedFrames frames are read and dropped.
+  void discard_buffered() override;
   void close() override;
 
  private:

@@ -14,23 +14,25 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import IO
+from typing import IO, Any, cast
 
 import cv2
 import grpc
 import numpy as np
 import pytest
 
-from vaultgate.v1 import evidence_pb2
+from vaultgate.v1 import evidence_pb2, vision_service_pb2, vision_service_pb2_grpc
 from vaultgate.vision_service import VisionClient
 from vaultgate.vision_service.errors import VisionCallError
 
 REPO = Path(__file__).resolve().parents[2]
 MODELS = REPO / "data" / "models"
 STARTUP_TIMEOUT_S = 60
+CAPTURES = REPO / "proto" / "testdata" / "liveness_capture.json"
 
 
 def _missing(message: str) -> None:
@@ -200,3 +202,113 @@ def test_cpp_service_refuses_the_classic_profile() -> None:
     )
     assert result.returncode == 2
     assert "detector.kind" in result.stderr
+
+
+# --- liveness challenges --------------------------------------------------------------
+
+
+def _acquire(
+    stub: vision_service_pb2_grpc.VisionServiceStub,
+    challenge: evidence_pb2.LivenessChallenge | None,
+    timeout: float = 20,
+) -> evidence_pb2.VisionEvidence:
+    request = vision_service_pb2.AcquireRequest(
+        challenge_nonce=bytes(32), station_id="vault-door-1", liveness_challenge=challenge
+    )
+    return stub.Acquire(request, timeout=timeout).evidence
+
+
+def _status(error: pytest.ExceptionInfo[grpc.RpcError]) -> grpc.StatusCode:
+    # gRPC call errors also implement grpc.Call; the type stubs cannot express both.
+    return cast("grpc.Call", error.value).code()
+
+
+def _challenge(max_duration_ms: int, *turns: int) -> evidence_pb2.LivenessChallenge:
+    return evidence_pb2.LivenessChallenge(
+        turns=[evidence_pb2.HeadTurn.ValueType(t) for t in turns],
+        max_duration_ms=max_duration_ms,
+    )
+
+
+def _shape(message: Any) -> dict[str, Any]:
+    """The names of the fields set in ``message``, recursively; one entry per distinct item."""
+    shape: dict[str, Any] = {}
+    for descriptor, value in message.ListFields():
+        if descriptor.message_type is None:
+            shape[descriptor.name] = None
+        elif descriptor.is_repeated:
+            shapes = [_shape(item) for item in value]
+            shape[descriptor.name] = [s for n, s in enumerate(shapes) if s not in shapes[:n]]
+        else:
+            shape[descriptor.name] = _shape(value)
+    return shape
+
+
+def test_cpp_service_refuses_malformed_challenges(tmp_path: Path) -> None:
+    refused = [r for r in json.loads(CAPTURES.read_text(encoding="utf-8"))["requests"]
+               if not r["accepted"]]  # fmt: skip
+    assert len(refused) >= 7
+    # The camera would fail with UNAVAILABLE, so INVALID_ARGUMENT shows it was not touched.
+    config = file_config(tmp_path, tmp_path / "missing.png")
+    with (
+        running(cpp_command(config)) as address,
+        grpc.insecure_channel(address) as channel,
+    ):
+        stub = vision_service_pb2_grpc.VisionServiceStub(channel)
+        for entry in refused:
+            with pytest.raises(grpc.RpcError) as err:
+                _acquire(stub, _challenge(entry["max_duration_ms"], *entry["turns"]))
+            assert _status(err) == grpc.StatusCode.INVALID_ARGUMENT, entry["name"]
+        with pytest.raises(grpc.RpcError) as err:
+            _acquire(stub, _challenge(500, evidence_pb2.HEAD_TURN_LEFT))
+        assert _status(err) == grpc.StatusCode.UNAVAILABLE
+
+
+def test_cpp_and_python_services_record_traces_of_the_same_structure(
+    tmp_path: Path, pattern_png: Path
+) -> None:
+    config = file_config(tmp_path, pattern_png)
+    duration_ms = 1000
+    # Real clocks and speeds differ: the capture ends within one frame of its limit.
+    slowest_frame_ms = 500
+    challenge = _challenge(duration_ms, evidence_pb2.HEAD_TURN_LEFT, evidence_pb2.HEAD_TURN_RIGHT)
+    shapes = {}
+    for name, command in (("cpp", cpp_command(config)), ("python", python_command(config))):
+        with running(command) as address, grpc.insecure_channel(address) as channel:
+            evidence = _acquire(vision_service_pb2_grpc.VisionServiceStub(channel), challenge)
+        trace = evidence.liveness_trace
+        offsets = [frame.offset_ms for frame in trace.frames]
+        assert trace.challenge == challenge
+        assert offsets[0] == 0
+        assert offsets == sorted(set(offsets))
+        assert duration_ms - slowest_frame_ms <= offsets[-1] <= duration_ms
+        assert {frame.face_count for frame in trace.frames} == {0}
+        # The evidence is the last frame, on the wall clock as on the monotonic one.
+        elapsed = evidence.captured_at.ToDatetime() - trace.started_at.ToDatetime()
+        assert elapsed.total_seconds() * 1000 == pytest.approx(offsets[-1], abs=100)
+        assert evidence.face_count == 0
+        assert evidence.liveness_method == evidence_pb2.LIVENESS_METHOD_NONE
+        assert evidence.liveness_score == 0
+        shapes[name] = _shape(evidence)
+    assert shapes["cpp"] == shapes["python"]
+    # The first frame has offset 0, which is not on the wire; the others only an offset.
+    assert shapes["cpp"]["liveness_trace"]["frames"] == [{}, {"offset_ms": None}]
+
+
+def test_cpp_service_stops_recording_for_a_caller_that_left(
+    tmp_path: Path, pattern_png: Path
+) -> None:
+    with (
+        running(cpp_command(file_config(tmp_path, pattern_png))) as address,
+        grpc.insecure_channel(address) as channel,
+    ):
+        stub = vision_service_pb2_grpc.VisionServiceStub(channel)
+        _acquire(stub, None)  # the models are warm
+        with pytest.raises(grpc.RpcError) as err:
+            _acquire(stub, _challenge(15_000, evidence_pb2.HEAD_TURN_LEFT), timeout=0.5)
+        assert _status(err) == grpc.StatusCode.DEADLINE_EXCEEDED
+        started = time.monotonic()
+        evidence = _acquire(stub, None)
+        # The abandoned capture had more than 14 s left.
+        assert time.monotonic() - started < 5
+    assert not evidence.HasField("liveness_trace")

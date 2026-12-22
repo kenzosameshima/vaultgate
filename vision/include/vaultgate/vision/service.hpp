@@ -9,6 +9,7 @@
 // gRPC status the client turns into a denial: malformed requests INVALID_ARGUMENT, camera or
 // model problems UNAVAILABLE, anything else INTERNAL without details.
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -17,13 +18,10 @@
 
 #include "vaultgate/v1/evidence.pb.h"
 #include "vaultgate/vision/acquisition.hpp"
+#include "vaultgate/vision/challenge.hpp"
 #include "vaultgate/vision/face_pipeline.hpp"
 
 namespace vaultgate::vision {
-
-// Encodes an analysis as the contract's VisionEvidence; nonce and station are left unset.
-// Box, embedding and quality are set only for exactly one face, as in to_evidence() (Python).
-[[nodiscard]] v1::VisionEvidence to_evidence(const FaceAnalysis& analysis);
 
 // What GetInfo reports about the models behind a source.
 struct SourceInfo {
@@ -44,22 +42,45 @@ class EvidenceSource {
   virtual ~EvidenceSource() = default;
 
   [[nodiscard]] virtual v1::VisionEvidence acquire(const std::string& station_id) = 0;
+
+  // Records the answer to a liveness challenge: the evidence of the last frame, with
+  // `liveness_trace` set. Polls `stopped` and throws CaptureStoppedError once it is true. It
+  // measures and never says whether the challenge was met. A source that cannot record answers
+  // with plain evidence and no trace, so liveness is not established.
+  [[nodiscard]] virtual v1::VisionEvidence record(const std::string& station_id,
+                                                  const v1::LivenessChallenge& /*challenge*/,
+                                                  const Stopped& /*stopped*/) {
+    return acquire(station_id);
+  }
+
   [[nodiscard]] virtual SourceInfo describe() const = 0;
 };
 
 // Acquires a frame and runs the pipeline on it. gRPC serves calls from a thread pool while
-// cameras and OpenCV models are not thread-safe, so acquisitions are serialized.
+// cameras and OpenCV models are not thread-safe, so acquisitions are serialized. A challenge holds
+// the camera for its whole capture.
 class PipelineEvidenceSource final : public EvidenceSource {
  public:
-  PipelineEvidenceSource(std::unique_ptr<FrameSource> frames, FacePipeline pipeline);
+  PipelineEvidenceSource(std::unique_ptr<FrameSource> frames, FacePipeline pipeline,
+                         Clock clock = std::chrono::steady_clock::now);
   [[nodiscard]] v1::VisionEvidence acquire(const std::string& station_id) override;
+  [[nodiscard]] v1::VisionEvidence record(const std::string& station_id,
+                                          const v1::LivenessChallenge& challenge,
+                                          const Stopped& stopped) override;
   [[nodiscard]] SourceInfo describe() const override;
 
  private:
   std::unique_ptr<FrameSource> frames_;
   FacePipeline pipeline_;
-  std::mutex lock_;
+  Clock clock_;
+  std::timed_mutex lock_;
 };
+
+// Whether a capture that was stopped at `now` was stopped by its deadline, and not by a caller
+// that cancelled. gRPC keeps its own clock and may end a call slightly before the wall clock
+// reaches the deadline, so a stop just before it counts too.
+[[nodiscard]] bool stopped_by_deadline(std::chrono::system_clock::time_point now,
+                                       std::chrono::system_clock::time_point deadline);
 
 // A host that is not a literal loopback IP address (no names, no wildcard).
 class LoopbackRequiredError : public std::runtime_error {
