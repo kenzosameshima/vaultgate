@@ -54,7 +54,7 @@ class MeanColour:
 
 def photo(colour: tuple[int, int, int], seed: int) -> np.ndarray:
     noise = np.random.default_rng(seed).integers(-40, 41, (150, 150, 3))
-    return np.clip(np.array(colour) + noise, 0, 255).astype(np.uint8)
+    return np.asarray(np.clip(np.array(colour) + noise, 0, 255), dtype=np.uint8)
 
 
 @pytest.fixture
