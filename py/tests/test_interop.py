@@ -17,8 +17,18 @@ from typing import Any
 
 import pytest
 
-from policy_fixtures import ANA_FACE, MINISTER_FACE, NOW, STRANGER_FACE, TOY, engine, evidence
+from policy_fixtures import (
+    ANA_FACE,
+    BRUNO_FACE,
+    MINISTER_FACE,
+    NOW,
+    STRANGER_FACE,
+    TOY,
+    engine,
+    evidence,
+)
 from vaultgate.access import AccessController, load_lockouts
+from vaultgate.admin import remove_user, unlock
 from vaultgate.audit import AuditLog
 from vaultgate.database import connect, transaction
 from vaultgate.policy.config import Level
@@ -113,7 +123,7 @@ def db(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def write_python_fixture(db: sqlite3.Connection) -> None:
-    """Enrol two users, fail twice with a claim, then let the minister in."""
+    """Fail twice as ana, let the minister in, then unlock and remove bruno."""
     access = AccessController(db, engine(), TemplateVault(db, KEY))
     access.enrol("ana", Level.GENERAL, TOY, [ANA_FACE], now=NOW)
     access.enrol("minister", Level.MINISTER, TOY, [MINISTER_FACE], now=NOW)
@@ -121,6 +131,10 @@ def write_python_fixture(db: sqlite3.Connection) -> None:
         access.attempt("door-1", Level.GENERAL, "ana", lambda s: evidence(STRANGER_FACE))
     grant = access.attempt("door-1", Level.MINISTER, "minister", lambda s: evidence(MINISTER_FACE))
     assert grant.granted
+    access.enrol("bruno", Level.GENERAL, TOY, [BRUNO_FACE], now=NOW)
+    access.attempt("door-1", Level.GENERAL, "bruno", lambda s: evidence(STRANGER_FACE))
+    unlock(db, "door-1", "bruno", now=NOW)
+    remove_user(db, "bruno", now=NOW)
     fixture = {
         "description": DESCRIPTION.format(who="Python"),
         "key_hex": KEY.hex(),
@@ -152,7 +166,9 @@ def test_a_database_written_by_either_side_reads_back(
 def test_the_python_fixture_records_the_scenario() -> None:
     fixture = json.loads((TESTDATA / "vault_python.json").read_text(encoding="utf-8"))
     events = [json.loads(row["record"])["event"] for row in fixture["tables"]["audit"]]
-    assert [e["kind"] for e in events] == ["enrolment"] * 2 + ["decision"] * 3
-    assert [e.get("reason") for e in events[2:]] == ["NO_MATCH", "NO_MATCH", "GRANTED"]
+    kinds = ["enrolment"] * 2 + ["decision"] * 3 + ["enrolment", "decision", "unlock", "removal"]
+    assert [e["kind"] for e in events] == kinds
+    assert [e["reason"] for e in events[2:5]] == ["NO_MATCH", "NO_MATCH", "GRANTED"]
+    assert [user["user_id"] for user in fixture["expect"]["users"]] == ["ana", "minister"]
     assert all("embedding" not in json.dumps(e) for e in events)
     assert evidence_pb2.LIVENESS_METHOD_BLINK  # the grant needed liveness

@@ -23,6 +23,7 @@ use vaultgate_core::config::Level;
 use vaultgate_core::engine::Gallery;
 use vaultgate_core::lockout::to_iso;
 use vaultgate_core::store::{TemplateVault, connect, prepare, verify_audit};
+use vaultgate_proto::v1::DecisionReason;
 
 fn testdata(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -228,4 +229,36 @@ fn reads_its_own_fixture() {
         write_rust_fixture();
     }
     read_back("vault_rust.json");
+}
+
+/// Python removed bruno from this database (audit kinds `unlock` and `removal`).
+#[test]
+fn denies_a_user_removed_by_python() {
+    let fixture: Value =
+        serde_json::from_str(&std::fs::read_to_string(testdata("vault_python.json")).unwrap())
+            .unwrap();
+    let db = Connection::open_in_memory().unwrap();
+    prepare(&db).unwrap();
+    restore(&db, &fixture["tables"]);
+    let mut access = AccessController::new(db, engine(), KEY);
+    let claim_bruno = || {
+        let (mut request, now) = vector_request("granted-level-1-identification");
+        request.claimed_user_id = Some("bruno".into());
+        let mut evidence = request.evidence.take().unwrap();
+        evidence.embedding = face("bruno");
+        (request, Capture::Evidence(Box::new(evidence)), now)
+    };
+
+    let (request, capture, now) = claim_bruno();
+    let denied = access.attempt(request, capture, now);
+    assert!(!denied.granted);
+    assert_eq!(denied.reason, DecisionReason::NoMatch as i32);
+    assert!(verify_audit(access.db()).unwrap().broken_at.is_none());
+
+    // The same attempt passes once bruno is enrolled again: only the removal denied it.
+    access
+        .enrol("bruno", Level::General, &technique(), &[face("bruno")], now)
+        .unwrap();
+    let (request, capture, now) = claim_bruno();
+    assert!(access.attempt(request, capture, now).granted);
 }
