@@ -7,8 +7,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use tonic::transport::Endpoint;
-use vaultgate_proto::v1::AcquireRequest;
 use vaultgate_proto::v1::vision_service_client::VisionServiceClient;
+use vaultgate_proto::v1::{AcquireRequest, LivenessChallenge};
 
 use crate::access::Capture;
 
@@ -33,14 +33,29 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0_u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Asks the vision service at `address` for evidence on `station_id`.
-pub async fn acquire(address: SocketAddr, station_id: &str, timeout: Duration) -> Capture {
+/// The deadline of a call. A challenge adds its own duration to the `timeout` of an
+/// ordinary call, which is left for the last frame and the embeddings computed after it.
+fn deadline(timeout: Duration, challenge: Option<&LivenessChallenge>) -> Duration {
+    let duration = challenge.map_or(0, |c| u64::from(c.max_duration_ms));
+    timeout.saturating_add(Duration::from_millis(duration))
+}
+
+/// Asks the vision service at `address` for evidence on `station_id`, recording the
+/// answer to `challenge` if there is one.
+pub async fn acquire(
+    address: SocketAddr,
+    station_id: &str,
+    challenge: Option<&LivenessChallenge>,
+    timeout: Duration,
+) -> Capture {
     let mut nonce = [0_u8; NONCE_BYTES];
     if let Err(error) = getrandom::fill(&mut nonce) {
         return Capture::Failed(format!("no randomness for a nonce: {error}"));
     }
     let endpoint = match Endpoint::from_shared(format!("http://{address}")) {
-        Ok(endpoint) => endpoint.timeout(timeout).connect_timeout(timeout),
+        Ok(endpoint) => endpoint
+            .timeout(deadline(timeout, challenge))
+            .connect_timeout(timeout),
         Err(error) => return Capture::Failed(format!("invalid endpoint: {error}")),
     };
     let channel = match endpoint.connect().await {
@@ -50,7 +65,7 @@ pub async fn acquire(address: SocketAddr, station_id: &str, timeout: Duration) -
     let request = AcquireRequest {
         challenge_nonce: nonce.to_vec(),
         station_id: station_id.to_owned(),
-        liveness_challenge: None,
+        liveness_challenge: challenge.cloned(),
     };
     let response = match VisionServiceClient::new(channel).acquire(request).await {
         Ok(response) => response.into_inner(),
@@ -74,7 +89,25 @@ pub async fn acquire(address: SocketAddr, station_id: &str, timeout: Duration) -
 
 #[cfg(test)]
 mod tests {
-    use super::{loopback_target, same_bytes};
+    use std::time::Duration;
+
+    use vaultgate_proto::v1::LivenessChallenge;
+
+    use super::{deadline, loopback_target, same_bytes};
+
+    #[test]
+    fn a_challenge_extends_the_deadline_by_its_duration() {
+        let challenge = LivenessChallenge {
+            turns: vec![1],
+            max_duration_ms: 1500,
+        };
+        let timeout = Duration::from_secs(2);
+        assert_eq!(deadline(timeout, None), timeout);
+        assert_eq!(
+            deadline(timeout, Some(&challenge)),
+            Duration::from_millis(3500)
+        );
+    }
 
     #[test]
     fn only_literal_loopback_targets_are_accepted() {

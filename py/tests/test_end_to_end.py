@@ -21,7 +21,15 @@ import numpy as np
 import pytest
 
 import drawn_faces
-from test_differential import VOLATILE, attempt_args, core_binary, events, options
+from test_differential import (
+    VOLATILE,
+    attempt_args,
+    core_binary,
+    events,
+    options,
+    policy_that_asks,
+    prompt_of,
+)
 from test_vision_service_cpp import (
     MODELS,
     REPO,
@@ -71,6 +79,33 @@ def same_score(a: float | None, b: float | None) -> bool:
     return math.isclose(a, b, abs_tol=SCORE_TOLERANCE)
 
 
+def refuses_a_face_that_does_not_turn(
+    core: Path, address: str, folder: Path, service: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both cores, under a policy that asks: the enrolled face matches but never turns."""
+    # Short, and tolerant of a slow machine, so that only the missing turns can fail.
+    policy = policy_that_asks(folder, max_duration_ms=1500, max_frame_gap_ms=1500)
+    args = attempt_args("general", "ana", address, timeout=10)
+    for name in ("rust", "python"):
+        home = folder / f"{service}-{name}-asked"
+        before = len(events(home))
+        if name == "rust":
+            rust = subprocess.run(
+                [core, *options(home, policy), *args], capture_output=True, text=True, check=False
+            )
+            code, out, err = rust.returncode, rust.stdout, rust.stderr
+        else:
+            code = cli.main([*options(home, policy), *args])
+            out, err = capsys.readouterr()
+        issued, decided = events(home)[before:]
+        assert (code, out) == (1, f"DENIED LIVENESS_FAILED; audit record {before + 2}\n"), err
+        assert (issued["kind"], len(issued["turns"])) == ("challenge", 3), (service, name)
+        assert err == prompt_of(issued)
+        assert issued["request_id"] == decided["request_id"]
+        # The service recorded a trace of the challenge that was sent, and nothing else failed.
+        assert decided["detail"] == "the turns are not the ones of the challenge", (service, name)
+
+
 def test_every_vision_service_and_core_answer_alike(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
@@ -116,12 +151,21 @@ def test_every_vision_service_and_core_answer_alike(
                 assert record == f"audit record {number}"
 
                 code = cli.main([*options(homes["python"]), *args])
-                assert (code, capsys.readouterr().out) == (rust.returncode, rust.stdout), args
+                python = capsys.readouterr()
+                assert (code, python.out) == (rust.returncode, rust.stdout), args
+                # The shipped policy asks nobody for a challenge.
+                assert (rust.stderr, python.err) == ("", ""), args
+
+            for name, home in homes.items():
+                shutil.copytree(home, tmp_path / f"{service}-{name}-asked")
+            save(camera, ANA)
+            refuses_a_face_that_does_not_turn(core, address, tmp_path, service, capsys)
         for name, home in homes.items():
             histories[service, name] = events(home)
 
     reference = histories["python", "python"]
-    assert len(reference) == 1 + len(SCENARIO)  # one enrolment
+    # One enrolment and one decision per attempt: no challenge.
+    assert [e["kind"] for e in reference] == ["enrolment"] + ["decision"] * len(SCENARIO)
     for combination, history in histories.items():
         # The free text differs, but the gate must refuse the blur, not another metric.
         blurred = history[1 + LOW_QUALITY]

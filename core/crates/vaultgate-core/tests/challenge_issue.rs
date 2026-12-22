@@ -1,5 +1,5 @@
 //! Issuing the liveness challenge: the cases shared with the Python reference
-//! (`proto/testdata/challenge_issue.json`).
+//! (`proto/testdata/challenge_issue.json`), and attempts that are asked for one.
 
 #![allow(
     clippy::unwrap_used,
@@ -8,17 +8,27 @@
     reason = "tests fail on unexpected errors"
 )]
 
+mod common;
+
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
+use common::{KEY, engine, face, technique, vector_request};
+use rusqlite::Connection;
 use serde_json::{Value, json};
-use vaultgate_core::config::{PolicyConfig, ThresholdsConfig};
+use vaultgate_core::access::{AccessController, Capture};
+use vaultgate_core::config::{Level, PolicyConfig, ThresholdsConfig};
 use vaultgate_core::engine::PolicyEngine;
 use vaultgate_core::issuing::{ChallengeOrder, draw, prompt};
-use vaultgate_core::lockout::{LockoutEntry, LockoutKey, Lockouts, Micros, from_iso};
-use vaultgate_proto::v1::{AuthRequest, LivenessChallenge};
+use vaultgate_core::lockout::{LockoutEntry, LockoutKey, Lockouts, Micros, from_iso, to_iso};
+use vaultgate_core::store::{prepare, verify_audit};
+use vaultgate_proto::v1::{
+    AuthRequest, DecisionReason, HeadTurn, LivenessChallenge, VisionEvidence,
+};
 
 const CASES: &str = include_str!("../../../../proto/testdata/challenge_issue.json");
 const NOW: Micros = 1_800_000_000_000_000;
+const SECOND: Micros = 1_000_000;
 
 fn text(value: &Value) -> String {
     value.as_str().unwrap().to_owned()
@@ -110,4 +120,243 @@ fn every_turn_is_drawn_and_no_sequence_is_favoured() {
     assert_eq!(counts.len(), 8);
     // 500 expected each, standard deviation 21.
     assert!(counts.values().all(|n| (n - 500).abs() < 126), "{counts:?}");
+}
+
+/// A camera, a person and a clock that moves on while they do what they are asked.
+struct Door {
+    now: Cell<Micros>,
+    asked: RefCell<Vec<Option<LivenessChallenge>>>,
+}
+
+impl Door {
+    fn new() -> Self {
+        Self {
+            now: Cell::new(NOW),
+            asked: RefCell::default(),
+        }
+    }
+
+    /// The minister performs `turns` and the service says it answers `asked`.
+    ///
+    /// The frames come from a decision vector: two frontal frames, six out and back to
+    /// the left, six to the right, one frontal.
+    fn film(&self, turns: &[i32], asked: Option<&LivenessChallenge>) -> VisionEvidence {
+        self.asked.borrow_mut().push(asked.cloned());
+        let (request, _) = vector_request("level-3-verified");
+        let mut evidence = request.evidence.unwrap();
+        let mut trace = evidence.liveness_trace.take().unwrap();
+        assert_eq!(trace.frames.len(), 15);
+        let mut frames = trace.frames[..2].to_vec();
+        for turn in turns {
+            let from = if *turn == HeadTurn::Left as i32 { 2 } else { 8 };
+            frames.extend_from_slice(&trace.frames[from..from + 6]);
+        }
+        frames.push(trace.frames[14].clone());
+        for (n, frame) in (0_u32..).zip(&mut frames) {
+            frame.offset_ms = n * 100;
+        }
+        let length = i64::from(frames.last().unwrap().offset_ms) * 1000;
+        let started = self.now.get() + SECOND;
+        self.now.set(started + length + SECOND);
+        trace.frames = frames;
+        trace.challenge = asked.cloned();
+        trace.started_at = Some(stamp(started));
+        evidence.captured_at = Some(stamp(started + length));
+        evidence.liveness_trace = Some(trace);
+        evidence
+    }
+}
+
+fn stamp(at: Micros) -> prost_types::Timestamp {
+    prost_types::Timestamp {
+        seconds: at.div_euclid(SECOND),
+        nanos: i32::try_from(at.rem_euclid(SECOND) * 1000).unwrap(),
+    }
+}
+
+fn controller() -> AccessController {
+    let db = Connection::open_in_memory().unwrap();
+    prepare(&db).unwrap();
+    let mut access = AccessController::new(db, engine(), KEY);
+    let faces = [face("minister")];
+    access
+        .enrol("minister", Level::Minister, &technique(), &faces, NOW)
+        .unwrap();
+    access
+}
+
+fn attempt_at(level: Level) -> AuthRequest {
+    AuthRequest {
+        request_id: "req-1".into(),
+        station_id: "door-1".into(),
+        requested_level: level as i32,
+        claimed_user_id: Some("minister".into()),
+        ..AuthRequest::default()
+    }
+}
+
+fn events(access: &AccessController) -> Vec<Value> {
+    let mut statement = access
+        .db()
+        .prepare("SELECT record FROM audit ORDER BY seq")
+        .unwrap();
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap();
+    rows.map(|row| serde_json::from_str::<Value>(&row.unwrap()).unwrap()["event"].clone())
+        .collect()
+}
+
+fn kinds(access: &AccessController) -> Vec<String> {
+    events(access).iter().map(|e| text(&e["kind"])).collect()
+}
+
+fn evidence(evidence: VisionEvidence) -> Capture {
+    Capture::Evidence(Box::new(evidence))
+}
+
+#[test]
+fn the_challenge_sent_is_the_one_scored_and_audited() {
+    let (door, mut access) = (Door::new(), controller());
+    let decision = access.attempt(
+        attempt_at(Level::Minister),
+        |_, asked| evidence(door.film(&asked.unwrap().turns, asked)),
+        || door.now.get(),
+    );
+    assert_eq!(decision.reason(), DecisionReason::Granted);
+    assert_eq!(decision.audit_id, "3");
+
+    let asked = door.asked.borrow()[0].clone().unwrap();
+    let names: Vec<&str> = asked
+        .turns
+        .iter()
+        .map(|&t| if t == 1 { "LEFT" } else { "RIGHT" })
+        .collect();
+    assert_eq!(
+        events(&access)[1],
+        json!({
+            "kind": "challenge",
+            "request_id": "req-1",
+            "station_id": "door-1",
+            "requested_level": 3,
+            "claimed_user_id": "minister",
+            "turns": names,
+            "max_duration_ms": 6000,
+            "issued_at": to_iso(NOW),
+            "policy_version": "policy p.1; thresholds t.1",
+        })
+    );
+    assert!(verify_audit(access.db()).unwrap().broken_at.is_none());
+}
+
+#[test]
+fn a_challenge_in_the_callers_request_is_ignored() {
+    let (door, mut access) = (Door::new(), controller());
+    let mut request = attempt_at(Level::General);
+    request.issued_challenge = Some(LivenessChallenge {
+        turns: vec![1],
+        max_duration_ms: 1,
+    });
+    request.challenge_issued_at = Some(stamp(NOW));
+    let decision = access.attempt(
+        request,
+        |_, asked| evidence(door.film(&[], asked)),
+        || door.now.get(),
+    );
+    assert_eq!(decision.reason(), DecisionReason::Granted); // level 1 asks for nothing
+    assert_eq!(*door.asked.borrow(), [None]);
+    assert_eq!(kinds(&access), ["enrolment", "decision"]);
+}
+
+#[test]
+fn failing_the_challenge_locks_and_a_locked_person_is_not_asked() {
+    let (door, mut access) = (Door::new(), controller());
+    let reasons: Vec<DecisionReason> = (0..4)
+        .map(|_| {
+            let other_way = |asked: Option<&LivenessChallenge>| -> Vec<i32> {
+                asked.map_or_else(Vec::new, |c| c.turns.iter().map(|t| 3 - t).collect())
+            };
+            let decision = access.attempt(
+                attempt_at(Level::Minister),
+                |_, asked| evidence(door.film(&other_way(asked), asked)),
+                || door.now.get(),
+            );
+            decision.reason()
+        })
+        .collect();
+    assert_eq!(reasons[..3], [DecisionReason::LivenessFailed; 3]);
+    assert_eq!(reasons[3], DecisionReason::LockedOut);
+    let asked: Vec<bool> = door.asked.borrow().iter().map(Option::is_some).collect();
+    assert_eq!(asked, [true, true, true, false]);
+}
+
+#[test]
+fn the_service_cannot_choose_the_challenge() {
+    let (door, mut access) = (Door::new(), controller());
+    let decision = access.attempt(
+        attempt_at(Level::Minister),
+        |_, asked| {
+            let mut own = asked.unwrap().clone();
+            own.turns.push(HeadTurn::Left as i32);
+            evidence(door.film(&own.turns.clone(), Some(&own)))
+        },
+        || door.now.get(),
+    );
+    assert_eq!(decision.reason(), DecisionReason::LivenessFailed);
+}
+
+#[test]
+fn an_answer_filmed_before_the_challenge_was_issued_is_refused() {
+    let (door, mut access) = (Door::new(), controller());
+    let decision = access.attempt(
+        attempt_at(Level::Minister),
+        |_, asked| {
+            door.now.set(NOW - 5 * SECOND); // the film ends about two seconds before NOW
+            let film = door.film(&asked.unwrap().turns, asked);
+            door.now.set(NOW);
+            evidence(film)
+        },
+        || door.now.get(),
+    );
+    assert_eq!(decision.reason(), DecisionReason::LivenessFailed);
+    assert_eq!(
+        events(&access)[2]["detail"],
+        "the trace starts before the challenge was issued"
+    );
+}
+
+#[test]
+fn an_unavailable_service_does_not_count_but_leaves_the_challenge_in_the_audit() {
+    let (door, mut access) = (Door::new(), controller());
+    for _ in 0..4 {
+        let gone = |_: &str, _: Option<&LivenessChallenge>| Capture::Unavailable("timeout".into());
+        let decision = access.attempt(attempt_at(Level::Minister), gone, || door.now.get());
+        assert_eq!(decision.reason(), DecisionReason::VisionUnavailable);
+    }
+    let issued = kinds(&access).iter().filter(|k| *k == "challenge").count();
+    assert_eq!(issued, 4);
+    let decision = access.attempt(
+        attempt_at(Level::Minister),
+        |_, asked| evidence(door.film(&asked.unwrap().turns, asked)),
+        || door.now.get(),
+    );
+    assert!(decision.granted);
+}
+
+#[test]
+fn a_challenge_that_cannot_be_audited_is_not_shown() {
+    let mut access = controller();
+    access
+        .db()
+        .execute_batch(
+            "CREATE TRIGGER audit_full BEFORE INSERT ON audit \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+    let decision = access.attempt(
+        attempt_at(Level::Minister),
+        |_, _| panic!("the capture must not start"),
+        || NOW,
+    );
+    assert_eq!(decision.reason(), DecisionReason::InternalError);
 }
