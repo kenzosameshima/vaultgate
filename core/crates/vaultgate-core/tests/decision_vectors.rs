@@ -134,18 +134,28 @@ fn same_score(expected: &Value, actual: Option<f64>) -> bool {
     }
 }
 
+/// The failed liveness check: the detail up to a colon.
+fn check(detail: &str) -> Option<&str> {
+    detail.split(':').next()
+}
+
 #[test]
 fn rust_policy_reproduces_every_python_decision() {
     let document: Value = serde_json::from_str(VECTORS).unwrap();
-    let policy: PolicyConfig = serde_json::from_value(document["policy"].clone()).unwrap();
     let thresholds: ThresholdsConfig =
         serde_json::from_value(document["thresholds"].clone()).unwrap();
-    let engine = PolicyEngine::new(policy, thresholds).unwrap();
+    let engine_with = |policy: &Value| {
+        let policy: PolicyConfig = serde_json::from_value(policy.clone()).unwrap();
+        PolicyEngine::new(policy, thresholds.clone()).unwrap()
+    };
+    let shared = engine_with(&document["policy"]);
     let gallery = gallery(&document);
     let mut failures = Vec::new();
     let mut steps = 0;
     for vector in document["vectors"].as_array().unwrap() {
         let name = vector["name"].as_str().unwrap();
+        let own = vector.get("policy").map(engine_with);
+        let engine = own.as_ref().unwrap_or(&shared);
         let mut lockouts = Lockouts::default();
         for (n, step) in vector["steps"].as_array().unwrap().iter().enumerate() {
             steps += 1;
@@ -168,7 +178,15 @@ fn rust_policy_reproduces_every_python_decision() {
             let expected_score = expected["score"].clone();
             let record = expected.as_object_mut().unwrap();
             record.remove("score");
-            record.remove("detail");
+            let expected_detail = record.remove("detail").unwrap();
+            if decision.reason == Reason::LivenessFailed
+                && check(expected_detail.as_str().unwrap()) != check(&decision.detail)
+            {
+                failures.push(format!(
+                    "{name} step {n}: expected the check {expected_detail}, got {:?}",
+                    decision.detail
+                ));
+            }
             let actual = decision_json(&decision);
             if actual != expected || !same_score(&expected_score, decision.score) {
                 failures.push(format!(

@@ -1,12 +1,19 @@
 """Policy configuration: strict schema and coherence across the three levels."""
 
+import re
 from pathlib import Path
 
 import pytest
 
 from vaultgate.errors import ConfigError
 from vaultgate.pipeline.thresholds import load_thresholds
-from vaultgate.policy.config import Level, check_level_coherence, load_policy
+from vaultgate.policy.config import (
+    CheckStatus,
+    Level,
+    LivenessRequirement,
+    check_level_coherence,
+    load_policy,
+)
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
 
@@ -24,7 +31,18 @@ quality:
   max_abs_pitch_deg: 25
   max_abs_roll_deg: 20
   require_pose: true
-liveness: {min_score: 0.8}
+liveness:
+  status: calibrated
+  max_duration_ms: 6000
+  max_frame_gap_ms: 250
+  max_movement: 0.35
+  min_landmark_span_px: 10
+  min_axis_sine: 0.5
+  max_frontal_parallax: 0.12
+  max_return_shift: 0.08
+  min_turn_shift: 0.15
+  peak_tolerance: 0.03
+  min_key_frame_similarity: 0.363
 levels:
   general: {operating_point: low, min_margin: 0.02, liveness: optional}
   director: {operating_point: mid, min_margin: 0.05, liveness: required}
@@ -131,14 +149,28 @@ def test_margin_may_not_shrink_at_a_higher_level(tmp_path: Path) -> None:
         load_policy(write(tmp_path, "policy.yaml", text))
 
 
-def test_liveness_may_not_be_relaxed_at_a_higher_level(tmp_path: Path) -> None:
-    text = POLICY.replace(
-        "min_margin: 0.02, liveness: optional", "min_margin: 0.02, liveness: required"
-    )
-    text = text.replace("min_margin: 0.05, liveness: required}\n  minister",
-                        "min_margin: 0.05, liveness: optional}\n  minister")  # fmt: skip
-    with pytest.raises(ConfigError, match="liveness"):
-        load_policy(write(tmp_path, "policy.yaml", text))
+@pytest.mark.parametrize(
+    ("general", "director", "minister", "coherent"),
+    [
+        ("optional", "required", "required_with_second_factor", True),
+        ("required", "required", "required", True),
+        ("required", "optional", "required", False),
+        ("optional", "required_with_second_factor", "required", False),
+        ("optional", "required_with_second_factor", "optional", False),
+    ],
+)
+def test_liveness_may_not_be_relaxed_at_a_higher_level(
+    tmp_path: Path, general: str, director: str, minister: str, coherent: bool
+) -> None:
+    text = POLICY
+    for level, liveness in (("general", general), ("director", director), ("minister", minister)):
+        text = re.sub(rf"({level}: .*liveness: )\w+", rf"\g<1>{liveness}", text)
+    path = write(tmp_path, "policy.yaml", text)
+    if coherent:
+        assert load_policy(path).levels.minister.liveness == minister
+    else:
+        with pytest.raises(ConfigError, match="liveness"):
+            load_policy(path)
 
 
 @pytest.mark.parametrize(
@@ -148,6 +180,20 @@ def test_liveness_may_not_be_relaxed_at_a_higher_level(tmp_path: Path) -> None:
         ("base_lockout_s: 30", "base_lockout_s: 7200", "lockout"),
         ("max_failures: 3", "max_failures: 0", "max_failures"),
         ("max_age_s: 5", "max_age_s: 0", "max_age_s"),
+        ("status: calibrated", "status: provisional", "status"),
+        ("status: calibrated", "status: calibrated\n  min_score: 0.8", "min_score"),
+        ("max_duration_ms: 6000", "max_duration_ms: 0", "max_duration_ms"),
+        ("max_duration_ms: 6000", "max_duration_ms: 200", "max_frame_gap_ms"),
+        ("max_frame_gap_ms: 250", "max_frame_gap_ms: 0", "max_frame_gap_ms"),
+        ("max_movement: 0.35", "max_movement: 0", "max_movement"),
+        ("max_movement: 0.35", "max_movement: .nan", "max_movement"),
+        ("min_landmark_span_px: 10", "min_landmark_span_px: 0", "min_landmark_span_px"),
+        ("min_axis_sine: 0.5", "min_axis_sine: 0", "min_axis_sine"),
+        ("max_frontal_parallax: 0.12", "max_frontal_parallax: -1", "max_frontal_parallax"),
+        ("min_turn_shift: 0.15", "min_turn_shift: .inf", "min_turn_shift"),
+        ("min_turn_shift: 0.15", "min_turn_shift: 0.08", "max_return_shift"),
+        ("peak_tolerance: 0.03", "peak_tolerance: 1.5", "peak_tolerance"),
+        ("min_key_frame_similarity: 0.363", "min_key_frame_similarity: 0", "similarity"),
     ],
 )
 def test_out_of_range_values_are_rejected(
@@ -174,3 +220,11 @@ def test_unknown_keys_are_rejected(tmp_path: Path) -> None:
 def test_committed_policy_is_coherent_with_committed_thresholds() -> None:
     policy = load_policy(REPO_CONFIG / "policy.yaml")
     check_level_coherence(policy, load_thresholds(REPO_CONFIG / "thresholds.yaml"))
+
+
+def test_the_shipped_challenge_is_uncalibrated_and_level_three_stays_closed() -> None:
+    policy = load_policy(REPO_CONFIG / "policy.yaml")
+    assert policy.liveness.status is CheckStatus.UNCALIBRATED
+    assert policy.levels.general.liveness is LivenessRequirement.OPTIONAL
+    assert policy.levels.director.liveness is LivenessRequirement.REQUIRED
+    assert policy.levels.minister.liveness is LivenessRequirement.REQUIRED_WITH_SECOND_FACTOR

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import numpy as np
 import pytest
 
+from liveness_fixtures import Capture
 from policy_fixtures import (
     ANA_FACE,
     BRUNO_FACE,
@@ -62,17 +63,17 @@ CASES = [
     ("unknown-pose", request(ev=evidence(quality=quality(yaw_deg=float("nan")))),
      Reason.LOW_QUALITY, ""),
     ("unenrolled-face", request(ev=evidence(STRANGER_FACE)), Reason.NO_MATCH, ""),
-    ("insufficient-level", request(Level.DIRECTOR), Reason.LEVEL_DENIED, "ana"),
-    ("director-at-level-2", request(Level.DIRECTOR, evidence(BRUNO_FACE)), Reason.GRANTED, "bruno"),
+    ("insufficient-level", Capture().request(), Reason.LEVEL_DENIED, "ana"),
+    ("director-at-level-2", Capture(face=BRUNO_FACE).request(), Reason.GRANTED, "bruno"),
     ("level-3-without-claim", request(Level.MINISTER, evidence(MINISTER_FACE)),
      Reason.CLAIM_REQUIRED, ""),
     ("level-3-empty-claim", request(Level.MINISTER, evidence(MINISTER_FACE), claim=""),
      Reason.CLAIM_REQUIRED, ""),
-    ("level-3-verified", request(Level.MINISTER, evidence(MINISTER_FACE), claim="minister"),
+    ("level-3-verified", Capture(face=MINISTER_FACE).request(Level.MINISTER, claim="minister"),
      Reason.GRANTED, "minister"),
-    ("level-3-wrong-face", request(Level.MINISTER, evidence(ANA_FACE), claim="minister"),
+    ("level-3-wrong-face", Capture(face=ANA_FACE).request(Level.MINISTER, claim="minister"),
      Reason.NO_MATCH, ""),
-    ("level-3-unknown-claim", request(Level.MINISTER, evidence(MINISTER_FACE), claim="ghost"),
+    ("level-3-unknown-claim", Capture(face=MINISTER_FACE).request(Level.MINISTER, claim="ghost"),
      Reason.NO_MATCH, ""),
     ("level-3-no-liveness",
      request(Level.MINISTER, evidence(MINISTER_FACE,
@@ -93,7 +94,7 @@ CASES = [
     ("unsupported-model", request(ev=evidence(model_id="mystery")), Reason.UNSUPPORTED_MODEL, ""),
     ("uncalibrated-model", request(ev=evidence(model_id="raw_model")),
      Reason.UNSUPPORTED_MODEL, ""),
-    ("missing-operating-point", request(Level.DIRECTOR, evidence(model_id="dist_model")),
+    ("missing-operating-point", Capture().request(model_id="dist_model"),
      Reason.UNSUPPORTED_MODEL, ""),
     ("unspecified-level", request(0), Reason.INTERNAL_ERROR, ""),
     ("non-finite-embedding",
@@ -112,7 +113,7 @@ def test_decision_table(name: str, req: auth_pb2.AuthRequest, reason: Reason, ma
 
 
 def test_grant_reports_score_threshold_and_clearance() -> None:
-    decision = decide(request(Level.DIRECTOR, evidence(BRUNO_FACE)))
+    decision = decide(Capture(face=BRUNO_FACE).request())
     assert decision.score == pytest.approx(1.0)
     assert decision.threshold == pytest.approx(0.90)
     assert decision.metric is Metric.COSINE_SIMILARITY
@@ -122,7 +123,7 @@ def test_grant_reports_score_threshold_and_clearance() -> None:
 
 
 def test_level_denial_reports_the_users_real_clearance() -> None:
-    decision = decide(request(Level.MINISTER, evidence(ANA_FACE), claim="ana"))
+    decision = decide(Capture(face=ANA_FACE).request(Level.MINISTER, claim="ana"))
     assert decision.reason is Reason.LEVEL_DENIED
     assert decision.effective_level is Level.GENERAL
 
@@ -196,7 +197,7 @@ def test_a_failing_clock_denies() -> None:
 
 
 def test_decision_converts_to_the_contract() -> None:
-    decision = decide(request(Level.DIRECTOR, evidence(BRUNO_FACE)))
+    decision = decide(Capture(face=BRUNO_FACE).request())
     message = decision.to_proto(audit_id="audit-7")
     assert message.granted
     assert message.reason == auth_pb2.DECISION_REASON_GRANTED
@@ -222,7 +223,7 @@ def test_engine_refuses_incoherent_configuration_at_startup() -> None:
 
 def test_config_digest_changes_with_any_policy_value() -> None:
     data = POLICY.model_dump(mode="json")
-    data["liveness"]["min_score"] = 0.81
+    data["liveness"]["max_movement"] = 0.36
     other = PolicyEngine(PolicyConfig.model_validate(data), THRESHOLDS, clock=lambda: NOW)
     assert len(engine().config_digest) == 64
     assert other.config_digest != engine().config_digest
@@ -234,17 +235,15 @@ def test_config_digest_changes_with_any_policy_value() -> None:
 def test_three_failed_claims_lock_that_user_at_that_station_only() -> None:
     policy_engine = engine()
     lockouts = Lockouts()
+    impostor = Capture(face=ANA_FACE).request(Level.MINISTER, claim="minister")
     for _ in range(3):
-        decision, lockouts = policy_engine.decide(
-            request(Level.MINISTER, evidence(ANA_FACE), claim="minister"), GALLERY, lockouts
-        )
+        decision, lockouts = policy_engine.decide(impostor, GALLERY, lockouts)
         assert decision.reason is Reason.NO_MATCH
-    genuine = request(Level.MINISTER, evidence(MINISTER_FACE), claim="minister")
+    genuine = Capture(face=MINISTER_FACE).request(Level.MINISTER, claim="minister")
     locked, _ = policy_engine.decide(genuine, GALLERY, lockouts)
     assert locked.reason is Reason.LOCKED_OUT
-    elsewhere_ev = evidence(MINISTER_FACE, station_id="door-2")
-    elsewhere = request(Level.MINISTER, elsewhere_ev, claim="minister", station="door-2")
-    assert policy_engine.decide(elsewhere, GALLERY, lockouts)[0].reason is Reason.GRANTED
+    genuine.station_id = genuine.evidence.station_id = "door-2"
+    assert policy_engine.decide(genuine, GALLERY, lockouts)[0].reason is Reason.GRANTED
 
 
 def test_lockout_expires_and_success_clears_it() -> None:

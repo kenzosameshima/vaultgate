@@ -45,17 +45,18 @@ from vaultgate.policy.config import (
 )
 from vaultgate.policy.decision import Decision, Reason
 from vaultgate.policy.gallery import EnrolledUser, Gallery, TechniqueKey
+from vaultgate.policy.liveness import challenge_problem
 from vaultgate.policy.lockout import ANONYMOUS, LockoutKey, Lockouts
 from vaultgate.v1 import auth_pb2, evidence_pb2
 
 UNKNOWN_TIME = datetime.fromtimestamp(0, UTC)
-LIVE_METHODS = frozenset(
-    {evidence_pb2.LIVENESS_METHOD_BLINK, evidence_pb2.LIVENESS_METHOD_ACTIVE_CHALLENGE}
-)
 # Denials that count towards a lockout: attempts against a credential.
 COUNTED_FAILURES = frozenset(
     {Reason.NO_MATCH, Reason.LIVENESS_FAILED, Reason.LEVEL_DENIED, Reason.STALE_EVIDENCE}
 )
+# Capture problems, which do not count, unless a liveness challenge was issued: then
+# they are a failure to meet it, or the challenge could be retried freely.
+CAPTURE_PROBLEMS = frozenset({Reason.NO_FACE, Reason.MULTIPLE_FACES, Reason.LOW_QUALITY})
 VALID_LEVELS = frozenset(int(level) for level in Level)
 
 
@@ -148,6 +149,9 @@ class PolicyEngine:
                 outcome = outcome_at(now)
             except _Deny as denial:
                 outcome = denial.outcome
+            if request.HasField("issued_challenge") and outcome.reason in CAPTURE_PROBLEMS:
+                detail = f"{outcome.reason.name} after the challenge: {outcome.detail}"
+                outcome = _Outcome(Reason.LIVENESS_FAILED, detail)
             decision = self._decision(request, now, outcome)
             return decision, self._next_lockouts(request, decision, lockouts, now)
         except Exception as exc:  # noqa: BLE001 - fail closed: any error is a denial
@@ -168,7 +172,7 @@ class PolicyEngine:
         probe = _single_face_embedding(evidence)
         self._quality_gate(evidence)
         level_policy = self._policy.levels.for_level(level)
-        self._liveness_gate(evidence, level_policy)
+        self._liveness_gate(request, level_policy)
         technique, threshold = self._calibration(evidence, level_policy)
         matcher = self._matchers[technique.metric]
         key: TechniqueKey = (evidence.model_id, evidence.detector_id)
@@ -214,17 +218,18 @@ class PolicyEngine:
         if problem is not None:
             _deny(Reason.LOW_QUALITY, problem)
 
-    def _liveness_gate(self, evidence: evidence_pb2.VisionEvidence, level: LevelPolicy) -> None:
-        if level.liveness is LivenessRequirement.OPTIONAL:
-            return
-        score = evidence.liveness_score
-        live = (
-            evidence.liveness_method in LIVE_METHODS
-            and math.isfinite(score)
-            and score >= self._policy.liveness.min_score
-        )
-        if not live:
-            _deny(Reason.LIVENESS_FAILED, "liveness not established")
+    def _liveness_gate(self, request: auth_pb2.AuthRequest, level: LevelPolicy) -> None:
+        """Liveness comes only from a trace scored here, never from a reported score."""
+        if request.HasField("issued_challenge"):  # once issued it must be met, at any level
+            problem = challenge_problem(
+                request, self._policy.liveness, self._policy.evidence.max_future_skew_s
+            )
+            if problem is not None:
+                _deny(Reason.LIVENESS_FAILED, problem)
+        elif level.liveness is not LivenessRequirement.OPTIONAL:
+            _deny(Reason.LIVENESS_FAILED, "no liveness challenge was issued")
+        if level.liveness is LivenessRequirement.REQUIRED_WITH_SECOND_FACTOR:
+            _deny(Reason.LIVENESS_FAILED, "the level needs a second factor")
 
     def _calibration(
         self, evidence: evidence_pb2.VisionEvidence, level: LevelPolicy

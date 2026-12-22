@@ -12,6 +12,7 @@ pub mod access;
 pub mod canonical;
 pub mod config;
 pub mod engine;
+pub mod liveness;
 pub mod lockout;
 pub mod matching;
 pub mod store;

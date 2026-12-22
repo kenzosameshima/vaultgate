@@ -1,11 +1,11 @@
 # Access policy, read by the decision engine.
 #
 # Coherence is checked on load: higher levels may not lower the threshold
-# strictness, shrink the 1:N margin or make liveness optional. Bump `version`
-# on every change; decisions record it together with a hash of this file's
+# strictness, shrink the 1:N margin or weaken the liveness requirement. Bump
+# `version` on every change; decisions record it together with a hash of this file's
 # content and of config/thresholds.yaml.
 schema_version: 1
-version: "2026.11.0"
+version: "2026.12.0"
 
 evidence:
   max_age_s: 5
@@ -27,14 +27,37 @@ quality:
   max_abs_roll_deg: 20
   require_pose: true
 
+# The head-turn challenge (docs/adr/0013), scored by the core on the trace of the
+# capture; a score reported by the vision service is never used. `uncalibrated`
+# denies whatever the trace shows. EVERY number below is an unmeasured initial
+# value: none has been checked on real captures or attacks. Only a measurement on
+# consented captures and physical attacks may change `status` to `calibrated`.
+#
+# Parallax is the position of the nose along the eye line, in eye distances: 0 is
+# frontal, positive is towards the subject's own left. A shift is its change since
+# the first frame.
 liveness:
-  min_score: 0.8
+  status: uncalibrated
+  max_duration_ms: 10000          # unmeasured
+  max_frame_gap_ms: 250           # unmeasured
+  max_movement: 0.35              # unmeasured; of the face box, between frames
+  min_landmark_span_px: 20        # unmeasured
+  min_axis_sine: 0.5              # unmeasured
+  max_frontal_parallax: 0.12      # unmeasured
+  max_return_shift: 0.08          # unmeasured
+  min_turn_shift: 0.15            # unmeasured; about 17 degrees on the test model head
+  peak_tolerance: 0.03            # unmeasured
+  min_key_frame_similarity: 0.363 # unmeasured on turned faces; cosine
 
 # Every level uses the strictest measured operating point: SFace `reference`
 # (FAR 0.067% on LFW, 95% upper bound 0.24%). far_1e-3 is measured too but is
 # more permissive, and LFW cannot support stricter targets for the higher
-# levels (docs/adr/0008). Until real liveness lands, levels 2 and 3 deny: the
-# stub never establishes liveness.
+# levels (docs/adr/0008).
+#
+# `liveness`, from weakest to strongest: `optional`; `required` (the challenge);
+# `required_with_second_factor`, which nothing satisfies yet, so level 3 stays
+# closed even with a calibrated challenge. Level 2 denies until the challenge is
+# calibrated; level 1 will require it then.
 levels:
   general:
     operating_point: reference
@@ -47,7 +70,7 @@ levels:
   minister:
     operating_point: reference
     min_margin: 0.05
-    liveness: required
+    liveness: required_with_second_factor
 
 lockout:
   max_failures: 3

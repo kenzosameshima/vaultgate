@@ -33,7 +33,6 @@ from vaultgate.audit import AuditLog
 from vaultgate.database import connect, transaction
 from vaultgate.policy.config import Level
 from vaultgate.policy.lockout import Lockouts
-from vaultgate.v1 import evidence_pb2
 from vaultgate.vault import TemplateVault
 
 TESTDATA = Path(__file__).resolve().parents[2] / "proto" / "testdata"
@@ -129,7 +128,7 @@ def write_python_fixture(db: sqlite3.Connection) -> None:
     access.enrol("minister", Level.MINISTER, TOY, [MINISTER_FACE], now=NOW)
     for _ in range(2):
         access.attempt("door-1", Level.GENERAL, "ana", lambda s: evidence(STRANGER_FACE))
-    grant = access.attempt("door-1", Level.MINISTER, "minister", lambda s: evidence(MINISTER_FACE))
+    grant = access.attempt("door-1", Level.GENERAL, "minister", lambda s: evidence(MINISTER_FACE))
     assert grant.granted
     access.enrol("bruno", Level.GENERAL, TOY, [BRUNO_FACE], now=NOW)
     access.attempt("door-1", Level.GENERAL, "bruno", lambda s: evidence(STRANGER_FACE))
@@ -171,4 +170,3 @@ def test_the_python_fixture_records_the_scenario() -> None:
     assert [e["reason"] for e in events[2:5]] == ["NO_MATCH", "NO_MATCH", "GRANTED"]
     assert [user["user_id"] for user in fixture["expect"]["users"]] == ["ana", "minister"]
     assert all("embedding" not in json.dumps(e) for e in events)
-    assert evidence_pb2.LIVENESS_METHOD_BLINK  # the grant needed liveness
