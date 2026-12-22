@@ -1,0 +1,80 @@
+name: audit
+
+# Known-vulnerability scan of the locked Rust and Python dependencies. The C++
+# dependencies (vcpkg, vision/) are not scanned.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays; new advisories appear without any change here
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/audit.yml
+      - core/Cargo.lock
+      - core/Cargo.toml
+      - core/crates/*/Cargo.toml
+      - uv.lock
+      - pyproject.toml
+      - py/pyproject.toml
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/audit.yml
+      - core/Cargo.lock
+      - core/Cargo.toml
+      - core/crates/*/Cargo.toml
+      - uv.lock
+      - pyproject.toml
+      - py/pyproject.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  rust:
+    name: rust (RustSec)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: core
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Audit core/Cargo.lock
+        run: cargo audit --file core/Cargo.lock
+
+  python:
+    # pip-audit skips requirements whose environment markers do not match the
+    # host, so each supported platform audits its own set.
+    name: python (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: true
+      - name: Export uv.lock
+        run: >-
+          uv export --locked --all-packages --all-groups --no-emit-workspace
+          --format requirements-txt --output-file audit-requirements.txt
+      - name: Audit the exported requirements
+        run: >-
+          uvx pip-audit@2.10.1 --require-hashes --disable-pip
+          --requirement audit-requirements.txt
