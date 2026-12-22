@@ -103,7 +103,11 @@ def running(command: list[str]) -> Iterator[str]:
             yield ready["address"]
         finally:
             process.terminate()
-            process.communicate(timeout=10)
+            try:
+                process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()  # or leaving the ``with`` waits for it forever
+                raise
 
 
 def cpp_command(config: Path, *args: str) -> list[str]:
@@ -189,6 +193,24 @@ def test_cpp_service_refuses_to_listen_outside_loopback(
     assert result.returncode == 2
     assert result.stdout == ""
     assert "loopback" in result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM to handle")
+def test_cpp_service_stops_cleanly_as_soon_as_it_listens(tmp_path: Path, pattern_png: Path) -> None:
+    command = cpp_command(file_config(tmp_path, pattern_png))
+    for _ in range(10):
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO
+        ) as process:
+            try:
+                assert process.stdout is not None
+                assert "listening" in _first_line(process.stdout)
+                process.terminate()
+                _, stderr = process.communicate(timeout=10)
+            finally:
+                process.kill()
+        assert process.returncode == 0, stderr
+        assert "stopped" in stderr.splitlines()[-1]
 
 
 def test_cpp_service_refuses_the_classic_profile() -> None:

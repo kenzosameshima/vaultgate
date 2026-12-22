@@ -288,8 +288,6 @@ std::string VisionServer::address() const { return endpoint(state_->address, sta
 
 std::uint16_t VisionServer::port() const { return state_->port; }
 
-void VisionServer::wait() { state_->server->Wait(); }
-
 void VisionServer::shutdown() {
   if (state_ && state_->server && !state_->stopped) {
     state_->stopped = true;
