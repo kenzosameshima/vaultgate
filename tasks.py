@@ -301,6 +301,19 @@ def task_fmt(_: argparse.Namespace) -> list[str]:
     return [note] if note else []
 
 
+def test_end_to_end(*, strict: bool) -> str | None:
+    """Both vision services against both cores, with the real models; needs both binaries."""
+    log("end-to-end test: C++ and Python vision against the Rust and Python cores")
+    note = cargo("build", "--package", "vaultgate-core", "--locked", strict=strict)
+    if note is None:
+        required = {"VAULTGATE_REQUIRE_CORE": "1", "VAULTGATE_REQUIRE_VISION": "1"}
+        run(
+            uv_run("pytest", "py/tests/test_end_to_end.py", "-p", "no:cacheprovider"),
+            env=required if strict else None,
+        )
+    return note
+
+
 def task_test(args: argparse.Namespace) -> list[str]:
     strict: bool = args.strict
     selected: list[str] = args.only or ["py", "rust", "cpp"]
@@ -334,6 +347,7 @@ def task_test(args: argparse.Namespace) -> list[str]:
                 uv_run("pytest", "py/tests/test_vision_service_cpp.py", "-p", "no:cacheprovider"),
                 env=env,
             )
+            notes.append(test_end_to_end(strict=strict))
     return [note for note in notes if note]
 
 
