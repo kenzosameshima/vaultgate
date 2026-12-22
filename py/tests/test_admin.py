@@ -1,0 +1,163 @@
+"""Administrative operations: erasing a user, with its audit record."""
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from policy_fixtures import ANA_FACE, MINISTER_FACE, NOW, STRANGER_FACE, TOY, engine, evidence
+from vaultgate.access import AccessController
+from vaultgate.admin import remove_user
+from vaultgate.audit import AuditLog
+from vaultgate.database import connect, transaction
+from vaultgate.errors import VaultError
+from vaultgate.policy.config import Level
+from vaultgate.v1 import auth_pb2
+from vaultgate.vault import TemplateVault
+
+KEY = bytes(range(32))
+LATER = NOW + timedelta(hours=1)
+
+
+@pytest.fixture
+def db_path(tmp_path: Path) -> Path:
+    return tmp_path / "vaultgate.db"
+
+
+@pytest.fixture
+def db(db_path: Path) -> Iterator[sqlite3.Connection]:
+    """A database with ana and the minister enrolled."""
+    connection = connect(db_path)
+    access = controller(connection)
+    access.enrol("ana", Level.GENERAL, TOY, [ANA_FACE, ANA_FACE], now=NOW)
+    access.enrol("minister", Level.MINISTER, TOY, [MINISTER_FACE], now=NOW)
+    yield connection
+    connection.close()
+
+
+def controller(db: sqlite3.Connection) -> AccessController:
+    return AccessController(db, engine(), TemplateVault(db, KEY))
+
+
+def attempt(
+    db: sqlite3.Connection, claim: str | None, face: np.ndarray, station: str = "door-1"
+) -> str:
+    """The reason of one level-1 attempt at ``station``."""
+    decision = controller(db).attempt(
+        station, Level.GENERAL, claim, lambda s: evidence(face, station_id=s)
+    )
+    return auth_pb2.DecisionReason.Name(decision.reason).removeprefix("DECISION_REASON_")
+
+
+def events(db: sqlite3.Connection) -> list[dict[str, object]]:
+    rows = db.execute("SELECT record FROM audit ORDER BY seq").fetchall()
+    return [json.loads(text)["event"] for (text,) in rows]
+
+
+# --- removing a user ----------------------------------------------------------------------
+
+
+def test_a_removed_user_is_erased_and_the_removal_audited(db: sqlite3.Connection) -> None:
+    removal = remove_user(db, "ana", now=LATER)
+
+    assert (removal.templates, removal.audit_id) == (2, 3)
+    assert [user.user_id for user in TemplateVault(db, KEY).users()] == ["minister"]
+    assert db.execute("SELECT DISTINCT user_id FROM templates").fetchall() == [("minister",)]
+    assert events(db)[-1] == {
+        "kind": "removal",
+        "user_id": "ana",
+        "clearance": 1,
+        "templates": 2,
+        "at": "2026-11-16T13:00:00+00:00",
+    }
+    assert AuditLog(db).verify().intact
+    assert attempt(db, "ana", ANA_FACE) == "NO_MATCH"
+    assert attempt(db, None, ANA_FACE) == "NO_MATCH"
+
+
+def test_removing_an_unknown_user_is_an_error_and_writes_nothing(db: sqlite3.Connection) -> None:
+    with pytest.raises(VaultError, match="bruno is not enrolled"):
+        remove_user(db, "bruno", now=LATER)
+    assert len(events(db)) == 2
+
+
+def refuse_audit_writes(db: sqlite3.Connection) -> None:
+    db.execute(
+        "CREATE TRIGGER audit_full BEFORE INSERT ON audit "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+
+
+def test_a_removal_that_cannot_be_audited_removes_nothing(db: sqlite3.Connection) -> None:
+    refuse_audit_writes(db)
+    with pytest.raises(sqlite3.Error, match="disk full"):
+        remove_user(db, "ana", now=LATER)
+    assert both_templates_decrypt(db, "ana")
+
+
+def both_templates_decrypt(db: sqlite3.Connection, user_id: str) -> bool:
+    user = TemplateVault(db, KEY).find(user_id)
+    return user is not None and len(user.templates_for(TOY)) == 2
+
+
+def lock_out(db: sqlite3.Connection, claim: str | None, station: str = "door-1") -> None:
+    for _ in range(3 if claim else 5):  # the limits of the toy policy
+        assert attempt(db, claim, STRANGER_FACE, station) == "NO_MATCH"
+    assert attempt(db, claim, ANA_FACE, station) == "LOCKED_OUT"
+
+
+def test_removal_and_enrolment_again_do_not_lift_a_lockout(db: sqlite3.Connection) -> None:
+    lock_out(db, "ana")
+
+    remove_user(db, "ana", now=LATER)
+    assert attempt(db, "ana", ANA_FACE) == "LOCKED_OUT"
+    controller(db).enrol("ana", Level.GENERAL, TOY, [ANA_FACE], now=LATER)
+    assert attempt(db, "ana", ANA_FACE) == "LOCKED_OUT"
+
+
+# --- what stays in the file ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("secure_from_the_start", [True, False])
+def test_no_ciphertext_of_a_removed_user_stays_in_the_database_file(
+    tmp_path: Path, secure_from_the_start: bool
+) -> None:
+    """Also for a database filled before ``secure_delete`` was on, whose page splits left copies."""
+    path = tmp_path / "vaultgate.db"
+    db = connect(path)
+    try:
+        if not secure_from_the_start:
+            db.execute("PRAGMA secure_delete = OFF")
+        rng = np.random.default_rng(3)
+        vault = TemplateVault(db, KEY)
+        with transaction(db):
+            for n in range(100):
+                for user in ("ana", f"user-{n}", f"other-{n}"):
+                    face = rng.normal(size=128).astype(np.float32)
+                    vault.enrol(user, Level.GENERAL, TOY, [face])
+        stored = [
+            blob for (blob,) in db.execute("SELECT ciphertext FROM templates WHERE user_id = 'ana'")
+        ]
+        assert copies(stored, path) == 100
+    finally:
+        db.close()
+
+    db = connect(path)
+    try:
+        remove_user(db, "ana", now=LATER)
+        assert db.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+    finally:
+        db.close()
+
+    assert copies(stored, path) == 0
+    assert [entry.name for entry in tmp_path.iterdir()] == ["vaultgate.db"]  # no journal or WAL
+
+
+def copies(ciphertexts: list[bytes], path: Path) -> int:
+    """How many of ``ciphertexts`` have any 16-byte block in the file."""
+    data = path.read_bytes()
+    return sum(any(c[k : k + 16] in data for k in range(0, len(c) - 15, 16)) for c in ciphertexts)

@@ -1,8 +1,9 @@
-"""The ``vaultgate`` command line: set up the vault, enrol, authenticate, verify the audit log.
+"""The ``vaultgate`` command line: set up the vault, enrol, authenticate, administer, audit.
 
     vaultgate init
     vaultgate enrol USER --clearance general [--images DIR] [--samples 3]
     vaultgate authenticate --station door-1 --level general [--claim USER]
+    vaultgate remove USER [--yes]
     vaultgate audit verify
 
 Enrolment runs the reference pipeline in this process, on a directory of
@@ -11,9 +12,14 @@ the vision service for evidence over gRPC (start it with
 ``python -m vaultgate.vision_service``), so the decision never trusts the
 perception side.
 
+``remove`` erases a user and every template, after the user id is typed at a
+prompt or with ``--yes``. It does not ask who is running it: access to the
+database file is the only control.
+
 Exit status: 0 on success (access granted, audit chain intact); 1 when access
-is denied, enrolment found too few usable faces or the audit chain is broken;
-2 on usage or configuration errors.
+is denied, enrolment found too few usable faces, a removal was not confirmed or
+the audit chain is broken; 2 on usage or configuration errors, or an unknown
+user to remove.
 """
 
 import argparse
@@ -26,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from vaultgate.access import AccessController, capture_templates
+from vaultgate.admin import remove_user
 from vaultgate.audit import AuditLog
 from vaultgate.database import connect
 from vaultgate.errors import VaultError, VaultGateError
@@ -143,6 +150,26 @@ def cmd_authenticate(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_remove(args: argparse.Namespace) -> int:
+    with closing(_open_db(args)) as db:
+        if not args.yes and not _confirmed(args.user):
+            print(f"not confirmed; nothing removed for {args.user}", file=sys.stderr)
+            return 1
+        removal = remove_user(db, args.user, now=datetime.now(UTC))
+    print(f"removed {args.user} and {removal.templates} templates; audit record {removal.audit_id}")
+    return 0
+
+
+def _confirmed(user_id: str) -> bool:
+    if not sys.stdin.isatty():
+        raise VaultGateError("removal needs confirmation: pass --yes when not at a terminal")
+    print(f"This erases {user_id} and every template; it cannot be undone.")
+    try:
+        return input("Type the user id to confirm: ").strip() == user_id
+    except EOFError:
+        return False
+
+
 def cmd_audit_verify(args: argparse.Namespace) -> int:
     with closing(_open_db(args)) as db:
         result = AuditLog(db).verify()
@@ -169,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--thresholds", type=Path, default=Path("config/thresholds.yaml"))
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     user_id = _matching(USER_ID_RE, "user id")
+    station_id = _matching(STATION_ID_RE, "station id")
 
     init = commands.add_parser("init", help="create the template key and the database")
     init.set_defaults(func=cmd_init)
@@ -185,11 +213,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     auth = commands.add_parser("authenticate", help="run one access attempt at a station")
     auth.set_defaults(func=cmd_authenticate)
-    auth.add_argument("--station", required=True, type=_matching(STATION_ID_RE, "station id"))
+    auth.add_argument("--station", required=True, type=station_id)
     auth.add_argument("--level", required=True, choices=LEVELS)
     auth.add_argument("--claim", type=user_id, help="claimed identity (required at minister)")
     auth.add_argument("--vision", default="127.0.0.1:50051", help="vision service address")
     auth.add_argument("--timeout", type=float, default=2.0, help="vision deadline in seconds")
+
+    remove = commands.add_parser("remove", help="erase a user and all their templates")
+    remove.set_defaults(func=cmd_remove)
+    remove.add_argument("user", type=user_id)
+    remove.add_argument("--yes", action="store_true", help="do not ask for confirmation")
 
     audit = commands.add_parser("audit", help="inspect the audit log")
     audit_commands = audit.add_subparsers(dest="audit_command", required=True, metavar="command")

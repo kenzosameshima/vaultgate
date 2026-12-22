@@ -49,8 +49,20 @@ def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, autocommit=True)
     db.execute("PRAGMA foreign_keys = ON")
+    # Overwrite deleted content with zeros instead of leaving it in free space.
+    db.execute("PRAGMA secure_delete = ON")
     db.executescript(SCHEMA)
     return db
+
+
+def scrub(db: sqlite3.Connection) -> None:
+    """Rewrite the file without free pages or stale copies left by past page splits.
+
+    ``secure_delete`` clears what this connection deletes, but not copies left
+    while a database was filled without it. Cannot run inside a transaction.
+    """
+    db.execute("PRAGMA temp_store = MEMORY")  # no copy of the database in a temporary folder
+    db.execute("VACUUM")
 
 
 @contextmanager
