@@ -1047,6 +1047,316 @@
    ]
   },
   {
+   "name": "capture-time-seconds-at-the-i64-maximum",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSplCgdmcmFtZS0xEgoI//////////9/IgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-seconds-at-the-i64-minimum",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpmCgdmcmFtZS0xEgsIgICAgICAgICAASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-seconds-that-wrap-to-now",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSplCgdmcmFtZS0xEgoIv+Dr14aAgIAEIgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-year-10000",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpiCgdmcmFtZS0xEgcIgIPR/68HIgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-year-0",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpmCgdmcmFtZS0xEgsI/5G4w5j+////ASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-nanos-negative",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpsCgdmcmFtZS0xEhEIv+Dr1wYQ////////////ASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-nanos-of-a-whole-second",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpnCgdmcmFtZS0xEgwIv+Dr1wYQgJTr3AMiBmRvb3ItMSgBOhAAAIA/AAAAAAAAAAAAAAAAQgl0b3lfbW9kZWxKATFSB3RveV9kZXRaFA0AAPBCFQAA8EIdAAAgQiUAAAxDYAJtMzNzPw==",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-nanos-at-the-i32-maximum",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpnCgdmcmFtZS0xEgwIv+Dr1wYQ/////wciBmRvb3ItMSgBOhAAAIA/AAAAAAAAAAAAAAAAQgl0b3lfbW9kZWxKATFSB3RveV9kZXRaFA0AAPBCFQAA8EIdAAAgQiUAAAxDYAJtMzNzPw==",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "capture-time-last-valid-second",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpoCgdmcmFtZS0xEg0I/4LR/68HEP+T69wDIgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "STALE_EVIDENCE",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "capture time is in the future (251607470400.0 s)"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "capture-time-first-valid-second",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpmCgdmcmFtZS0xEgsIgJK4w5j+////ASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "STALE_EVIDENCE",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "capture is too old (63930427200.0 s)"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "embedding-of-another-length",
    "steps": [
     {
@@ -5521,6 +5831,341 @@
        "locked_until": "2026-11-16T12:00:32+00:00"
       }
      ]
+    }
+   ]
+  },
+  {
+   "name": "absurd-capture-times-keep-the-lockout-state",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSphCgdmcmFtZS0xEgYIv+Dr1wYiBmRvb3ItMSgBOhAAAAAAAAAAAAAAAAAAAIA/Qgl0b3lfbW9kZWxKATFSB3RveV9kZXRaFA0AAPBCFQAA8EIdAAAgQiUAAAxDYAJtMzNzPw==",
+     "decision": {
+      "granted": false,
+      "reason": "NO_MATCH",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": 0.0,
+      "threshold": 0.8,
+      "metric": "cosine_similarity",
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "below threshold"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSplCgdmcmFtZS0xEgoI//////////9/IgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpmCgdmcmFtZS0xEgsIgICAgICAgICAASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSplCgdmcmFtZS0xEgoIv+Dr14aAgIAEIgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpiCgdmcmFtZS0xEgcIgIPR/68HIgZkb29yLTEoAToQAACAPwAAAAAAAAAAAAAAAEIJdG95X21vZGVsSgExUgd0b3lfZGV0WhQNAADwQhUAAPBCHQAAIEIlAAAMQ2ACbTMzcz8=",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpmCgdmcmFtZS0xEgsI/5G4w5j+////ASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpsCgdmcmFtZS0xEhEIv+Dr1wYQ////////////ASIGZG9vci0xKAE6EAAAgD8AAAAAAAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpnCgdmcmFtZS0xEgwIv+Dr1wYQgJTr3AMiBmRvb3ItMSgBOhAAAIA/AAAAAAAAAAAAAAAAQgl0b3lfbW9kZWxKATFSB3RveV9kZXRaFA0AAPBCFQAA8EIdAAAgQiUAAAxDYAJtMzNzPw==",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSpnCgdmcmFtZS0xEgwIv+Dr1wYQ/////wciBmRvb3ItMSgBOhAAAIA/AAAAAAAAAAAAAAAAQgl0b3lfbW9kZWxKATFSB3RveV9kZXRaFA0AAPBCFQAA8EIdAAAgQiUAAAxDYAJtMzNzPw==",
+     "decision": {
+      "granted": false,
+      "reason": "INTERNAL_ERROR",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "internal error: ValueError"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "ana",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    },
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAEiA2FuYSphCgdmcmFtZS0xEgYIv+Dr1wYiBmRvb3ItMSgBOhAAAIA/AAAAAAAAAAAAAAAAQgl0b3lfbW9kZWxKATFSB3RveV9kZXRaFA0AAPBCFQAA8EIdAAAgQiUAAAxDYAJtMzNzPw==",
+     "decision": {
+      "granted": true,
+      "reason": "GRANTED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 1,
+      "claimed_user_id": "ana",
+      "matched_user_id": "ana",
+      "effective_level": 1,
+      "score": 1.0,
+      "threshold": 0.8,
+      "metric": "cosine_similarity",
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": ""
+     },
+     "lockouts": []
     }
    ]
   },

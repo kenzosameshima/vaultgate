@@ -111,6 +111,18 @@ impl Lockouts {
     }
 }
 
+/// Converts a contract timestamp, truncated to microseconds like the reference.
+///
+/// `None` outside the range protobuf allows (years 1 to 9999, nanoseconds below one
+/// second), which the reference refuses too: such a value is not a time, and could
+/// overflow or wrap around to a plausible one.
+#[must_use]
+pub fn from_proto(stamp: &prost_types::Timestamp) -> Option<Micros> {
+    const SECONDS: std::ops::RangeInclusive<i64> = -62_135_596_800..=253_402_300_799;
+    (SECONDS.contains(&stamp.seconds) && (0..1_000_000_000).contains(&stamp.nanos))
+        .then(|| stamp.seconds * 1_000_000 + i64::from(stamp.nanos) / 1000)
+}
+
 /// Formats a time like Python's `datetime.isoformat()` in UTC, the form the
 /// audit log and the lockout table store.
 #[must_use]

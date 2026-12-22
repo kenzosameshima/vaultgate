@@ -6,20 +6,17 @@
 //! out of order or implausible fails. The checks run in the reference's order and
 //! name the failure with the same words, which the decision vectors compare.
 
-use prost_types::Timestamp;
 use vaultgate_proto::v1::{
     AuthRequest, FaceLandmarks, HeadTurn, LivenessChallenge, LivenessFrame, LivenessTrace, Point,
     VisionEvidence,
 };
 
 use crate::config::{CheckStatus, LivenessPolicy};
-use crate::lockout::{Micros, seconds};
+use crate::lockout::{Micros, from_proto, seconds};
 use crate::matching::Metric;
 
 const LEFT: i32 = HeadTurn::Left as i32;
 const RIGHT: i32 = HeadTurn::Right as i32;
-/// Range of a valid protobuf `Timestamp`: years 1 to 9999.
-const VALID_SECONDS: std::ops::RangeInclusive<i64> = -62_135_596_800..=253_402_300_799;
 
 type Vector = (f64, f64);
 type Problem = &'static str;
@@ -40,7 +37,7 @@ fn check(request: &AuthRequest, gate: &LivenessPolicy, skew: Micros) -> Result<(
     }
     let (Some(issued), Some(issued_at)) = (
         request.issued_challenge.as_ref(),
-        micros(request.challenge_issued_at.as_ref()),
+        request.challenge_issued_at.as_ref().and_then(from_proto),
     ) else {
         return Err("the issued challenge is not valid");
     };
@@ -75,7 +72,10 @@ fn check_timing(
     gate: &LivenessPolicy,
     skew: Micros,
 ) -> Result<(), Problem> {
-    let started_at = micros(trace.started_at.as_ref())
+    let started_at = trace
+        .started_at
+        .as_ref()
+        .and_then(from_proto)
         .filter(|&at| at >= issued_at - skew)
         .ok_or("the trace starts before the challenge was issued")?;
     let offsets: Vec<u32> = trace.frames.iter().map(|f| f.offset_ms).collect();
@@ -94,7 +94,12 @@ fn check_timing(
     }
     // The evidence describes the last frame, so both must have been taken together.
     let ended_at = started_at + i64::from(last) * 1000;
-    if micros(evidence.captured_at.as_ref()).is_none_or(|at| (at - ended_at).abs() > skew) {
+    if evidence
+        .captured_at
+        .as_ref()
+        .and_then(from_proto)
+        .is_none_or(|at| (at - ended_at).abs() > skew)
+    {
         return Err("the trace does not end in the matched capture");
     }
     Ok(())
@@ -242,13 +247,6 @@ fn same_person(embedding: &[f32], last: &[f32], gate: &LivenessPolicy) -> bool {
 }
 
 // --- helpers ----------------------------------------------------------------------------
-
-/// Microseconds since the epoch, or `None` when missing or out of the valid range.
-fn micros(stamp: Option<&Timestamp>) -> Option<Micros> {
-    stamp
-        .filter(|s| VALID_SECONDS.contains(&s.seconds) && (0..1_000_000_000).contains(&s.nanos))
-        .map(|s| s.seconds * 1_000_000 + i64::from(s.nanos) / 1000)
-}
 
 struct Axes {
     /// Right eye to left eye.

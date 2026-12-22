@@ -52,6 +52,27 @@ def quality(**overrides: float) -> evidence_pb2.QualityMetrics:
     return evidence_pb2.QualityMetrics(**values)
 
 
+def captured_at(seconds: int, nanos: int = 0) -> auth_pb2.AuthRequest:
+    """An otherwise good request whose evidence carries this raw capture time."""
+    ev = evidence()
+    ev.captured_at.seconds, ev.captured_at.nanos = seconds, nanos
+    return request(ev=ev, claim="ana")
+
+
+FRESH = int(NOW.timestamp()) - 1
+# Not timestamps: outside years 1 to 9999, or with nanoseconds outside [0, 1e9).
+ABSURD_TIMES = {
+    "seconds-at-the-i64-maximum": (2**63 - 1, 0),
+    "seconds-at-the-i64-minimum": (-(2**63), 0),
+    # Wraps around to a capture one second old when converted to 64-bit microseconds.
+    "seconds-that-wrap-to-now": (FRESH + 2**58, 0),
+    "year-10000": (253_402_300_800, 0),
+    "year-0": (-62_135_596_801, 0),
+    "nanos-negative": (FRESH, -1),
+    "nanos-of-a-whole-second": (FRESH, 1_000_000_000),
+    "nanos-at-the-i32-maximum": (FRESH, 2**31 - 1),
+}
+
 CASES = [
     ("granted-level-1-identification", request(), Reason.GRANTED, "ana"),
     ("no-face", request(ev=evidence(None, face_count=0)), Reason.NO_FACE, ""),
@@ -100,6 +121,11 @@ CASES = [
     ("non-finite-embedding",
      request(ev=evidence(np.array([np.nan, 0, 0, 0], dtype=np.float32))),
      Reason.INTERNAL_ERROR, ""),
+    *((f"capture-time-{name}", captured_at(*stamp), Reason.INTERNAL_ERROR, "")
+      for name, stamp in ABSURD_TIMES.items()),
+    ("capture-time-last-valid-second", captured_at(253_402_300_799, 999_999_999),
+     Reason.STALE_EVIDENCE, ""),
+    ("capture-time-first-valid-second", captured_at(-62_135_596_800), Reason.STALE_EVIDENCE, ""),
     ("embedding-of-another-length", request(ev=evidence(unit(1, 0, 0))), Reason.INTERNAL_ERROR, ""),
 ]  # fmt: skip
 
