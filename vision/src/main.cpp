@@ -8,6 +8,8 @@
 // port. Errors before that are printed on stderr with exit status 2. There is no synthetic
 // source: this binary only ever runs the real pipeline.
 
+#include <atomic>
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <nlohmann/json.hpp>  // IWYU pragma: keep
 #include <nlohmann/json_fwd.hpp>
@@ -34,6 +37,7 @@ namespace vv = vaultgate::vision;
 
 constexpr int kUsageError = 2;
 constexpr int kMaxPort = 65535;
+constexpr std::chrono::milliseconds kStopPoll{50};
 
 const char* const kUsage =
     "usage: vaultgate-vision [--config PATH] [--models-manifest PATH] [--models-dir PATH]\n"
@@ -104,16 +108,16 @@ void log(const std::string& level, const std::string& message, const nlohmann::j
   std::cerr << line.dump() << '\n' << std::flush;
 }
 
-vv::VisionServer* g_server = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+std::atomic<bool> g_stop{false};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+static_assert(std::atomic<bool>::is_always_lock_free, "written by a signal handler");
 
+// Only records the request. The signal may arrive on one of gRPC's own threads, and stopping the
+// server waits for all of them, so from here it could wait for itself forever. A second signal
+// falls back to the default handler.
 extern "C" void on_signal(int /*signal*/) {
-  // Shutdown() is not async-signal-safe in general, but the main thread is only blocked in
-  // Wait(); a second signal falls back to the default handler.
   (void)std::signal(SIGINT, SIG_DFL);
   (void)std::signal(SIGTERM, SIG_DFL);
-  if (g_server != nullptr) {
-    g_server->shutdown();
-  }
+  g_stop = true;
 }
 
 int run(std::span<char*> args) {
@@ -147,13 +151,15 @@ int run(std::span<char*> args) {
     return kUsageError;
   }
 
-  std::cout << nlohmann::json{{"event", "listening"}, {"address", server->address()}}.dump() << '\n'
-            << std::flush;
-  g_server = server.get();
+  // Before anyone is told the address, so that whoever knows it can stop the service cleanly.
   (void)std::signal(SIGINT, on_signal);
   (void)std::signal(SIGTERM, on_signal);
-  server->wait();
-  g_server = nullptr;
+  std::cout << nlohmann::json{{"event", "listening"}, {"address", server->address()}}.dump() << '\n'
+            << std::flush;
+  while (!g_stop) {
+    std::this_thread::sleep_for(kStopPoll);
+  }
+  server->shutdown();
   log("INFO", "stopped");
   return 0;
 }

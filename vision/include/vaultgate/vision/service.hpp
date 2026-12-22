@@ -110,7 +110,6 @@ class VisionServer {
   // "127.0.0.1:50051" or "[::1]:50051", with the bound port.
   [[nodiscard]] std::string address() const;
   [[nodiscard]] std::uint16_t port() const;
-  void wait();
   void shutdown();
 
  private:
