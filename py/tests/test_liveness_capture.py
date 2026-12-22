@@ -154,6 +154,12 @@ def scenarios() -> list[Scenario]:
             seen([*path((LEFT, RIGHT), peak_deg=50), *still], points=PRINT),
             2500,
         ),
+        # Pictures of a head facing each way, switched at once: recorded as it was seen.
+        Scenario(
+            "hard-cut-between-photos",
+            (LEFT, RIGHT),
+            seen([*SETTLE, *[30.0] * 4, *SETTLE[:2], *[-30.0] * 4, *SETTLE, *still]),
+        ),
         Scenario("face-swap", (LEFT, RIGHT), swapped),
         Scenario("face-lost", (LEFT, RIGHT), changed(seen(good), 6, faces=[])),
         Scenario(
@@ -283,6 +289,7 @@ def test_the_policy_accepts_a_good_performance(name: str) -> None:
         ("missing-turn", "the turns are not the ones of the challenge"),
         ("no-turn", "the turns are not the ones of the challenge"),
         ("flat-print", "the turns are not the ones of the challenge"),
+        ("hard-cut-between-photos", "a turn is not gradual"),
         ("cut-off-while-turned", "the capture does not start and end frontal"),
         ("face-swap", "the key frames do not show one person"),
         ("face-lost", "a frame does not show exactly one face with landmarks"),
