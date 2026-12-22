@@ -125,6 +125,11 @@ def scenarios() -> list[Scenario]:
     # Two frames in the same millisecond: only the first can be recorded.
     doubled = seen(good)
     doubled.insert(6, Scripted(doubled[5].at_ms, doubled[5].faces, doubled[5].embedding))
+    # Nine small movements, none of them a turn, before the longest challenge.
+    fidgety = [0.0, 0.0, *(yaw for n in range(9) for yaw in (14 + 0.2 * n, 0.0))]
+    five = (RIGHT, LEFT, LEFT, RIGHT, LEFT)
+    # Side to side in every frame: ever further, then again and again just as far.
+    restless = [0.0, *(yaw for n in range(8) for yaw in (20 + n, -20.5 - n)), *[33.0, -25.0] * 14]
     swapped = seen(good)
     for n in range(8, 14):
         swapped[n].embedding = embedded(BRUNO_FACE, 20)
@@ -170,6 +175,8 @@ def scenarios() -> list[Scenario]:
         Scenario("no-face-at-all", (LEFT,), [Scripted(5000 + 60 * n, [], ANA_FACE)
                                             for n in range(20)], 600),
         Scenario("two-frames-in-one-millisecond", (LEFT, RIGHT), doubled),
+        Scenario("five-turns-and-small-movements", five, seen([*fidgety, *path(five), *still])),
+        Scenario("never-still", five, seen(restless), 2600),
         Scenario("too-few-frames-per-second", (LEFT, RIGHT), seen(good, step_ms=400)),
     ]  # fmt: skip
 
@@ -276,7 +283,7 @@ SCENARIOS = {s.name: s for s in scenarios()}
 @pytest.mark.parametrize(
     "name",
     ["left-then-right", "one-turn", "the-same-turn-twice", "key-frame-at-the-furthest-point",
-     "two-frames-in-one-millisecond"],
+     "two-frames-in-one-millisecond", "five-turns-and-small-movements"],
 )  # fmt: skip
 def test_the_policy_accepts_a_good_performance(name: str) -> None:
     assert record(SCENARIOS[name]).check is None
@@ -295,6 +302,7 @@ def test_the_policy_accepts_a_good_performance(name: str) -> None:
         ("face-lost", "a frame does not show exactly one face with landmarks"),
         ("second-face", "a frame does not show exactly one face with landmarks"),
         ("no-face-at-all", "a frame does not show exactly one face with landmarks"),
+        ("never-still", "the face moved too far between frames"),
         ("too-few-frames-per-second", "the capture has a gap"),
     ],
 )
@@ -337,6 +345,22 @@ def test_only_key_frames_are_embedded() -> None:
 def test_a_swing_from_side_to_side_has_a_key_frame_on_each() -> None:
     done = record(SCENARIOS["no-frame-between-two-turns"])
     assert done.key_frames == [0, 4, 7, done.trace[-1]]
+
+
+def test_small_movements_do_not_take_the_place_of_a_turn() -> None:
+    """The five turns and the five furthest of the nine movements, however late they come."""
+    done = record(SCENARIOS["five-turns-and-small-movements"])
+    movements = [2 * n + 2 for n in range(4, 9)]
+    turns = [20 + 2 + 6 * n + 2 for n in range(5)]
+    assert done.key_frames == [0, *movements, *turns, done.trace[-1]]
+
+
+def test_constant_movement_does_not_add_embeddings() -> None:
+    """Of the key frames just as far, the first ones are kept; the rest are never embedded."""
+    done = record(SCENARIOS["never-still"])
+    assert len(done.trace) == 44
+    assert done.key_frames == [0, *(17 + 2 * n for n in range(10)), 43]
+    assert len(done.script.embedded) == 12
 
 
 def test_the_evidence_describes_the_last_frame() -> None:
