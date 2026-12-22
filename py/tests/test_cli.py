@@ -1,5 +1,6 @@
 """The vaultgate command line, end to end: init, enrol, authenticate over gRPC, verify the audit."""
 
+import io
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -251,9 +252,68 @@ def test_a_tampered_audit_log_is_reported(
     assert "broken at record 1" in out
 
 
+@pytest.fixture
+def with_ana(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    home: list[str],
+    images: Path,
+) -> list[str]:
+    """An initialized vault with ana enrolled."""
+    fake_pipeline(monkeypatch)
+    run(capsys, *home, "init")
+    enrol = ["enrol", "ana", "--clearance", "general", "--images", str(images)]
+    assert run(capsys, *home, *enrol)[0] == 0
+    return home
+
+
+def answer(monkeypatch: pytest.MonkeyPatch, text: str, tty: bool) -> None:
+    """Give ``text`` on standard input, from a terminal or not."""
+    stdin = io.StringIO(text)
+    monkeypatch.setattr(stdin, "isatty", lambda: tty)
+    monkeypatch.setattr("sys.stdin", stdin)
+
+
+def test_remove_erases_a_user_and_needs_no_key(
+    capsys: pytest.CaptureFixture[str], with_ana: list[str], tmp_path: Path
+) -> None:
+    (tmp_path / "keys" / "templates.key").unlink()  # erasure must work even if the key is lost
+
+    code, out, _ = run(capsys, *with_ana, "remove", "ana", "--yes")
+    assert code == 0
+    assert out == "removed ana and 3 templates; audit record 2\n"
+
+    code, _, err = run(capsys, *with_ana, "remove", "ana", "--yes")
+    assert code == 2
+    assert "ana is not enrolled" in err
+    assert "intact: 2 records" in run(capsys, *with_ana, "audit", "verify")[1]
+
+
+@pytest.mark.parametrize(
+    ("stdin", "code"),
+    [(("ana\n", True), 0), (("yes\n", True), 1), (("", True), 1), (("ana\n", False), 2)],
+)
+def test_remove_asks_for_the_user_id_at_a_terminal_only(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    with_ana: list[str],
+    stdin: tuple[str, bool],
+    code: int,
+) -> None:
+    answer(monkeypatch, *stdin)
+    got, _, err = run(capsys, *with_ana, "remove", "ana")
+    assert got == code
+    assert ("nothing removed" in err) == (code == 1)
+    assert ("--yes" in err) == (code == 2)
+
+    records = 2 if code == 0 else 1
+    assert f"intact: {records} records" in run(capsys, *with_ana, "audit", "verify")[1]
+
+
 @pytest.mark.parametrize(
     "argv",
     [
+        ["remove", "Ana", "--yes"],
         ["authenticate", "--station", "door 1", "--level", "general"],
         ["authenticate", "--station", "door-1", "--level", "4"],
         ["authenticate", "--station", "door-1", "--level", "general", "--claim", "Ana"],

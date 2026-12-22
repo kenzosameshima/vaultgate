@@ -153,3 +153,17 @@ class TemplateVault:
             templates.setdefault(technique, []).append(embedding)
         frozen = {technique: tuple(items) for technique, items in templates.items()}
         return EnrolledUser(user_id, clearance, frozen)
+
+
+def erase_user(db: sqlite3.Connection, user_id: str) -> tuple[Level, int]:
+    """Delete the user and every template; return their clearance and the template count.
+
+    Needs no key: a user can be erased even when the key is lost. Not committed
+    here, like the vault's other writes.
+    """
+    row = db.execute("SELECT clearance FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    if row is None:
+        raise VaultError(f"{user_id} is not enrolled")
+    templates = db.execute("DELETE FROM templates WHERE user_id = ?", (user_id,)).rowcount
+    db.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+    return Level(row[0]), templates
