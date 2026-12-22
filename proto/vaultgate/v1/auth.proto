@@ -66,6 +66,11 @@ message AuthRequest {
   // mandatory for level 3, which verifies against this identity only.
   optional string claimed_user_id = 4;
   VisionEvidence evidence = 5;
+  // The challenge the core issued for this attempt and when it did. Unset when
+  // none was issued. The trace in the evidence must answer this challenge and
+  // start after it was issued.
+  LivenessChallenge issued_challenge = 6;
+  google.protobuf.Timestamp challenge_issued_at = 7;
 }
 
 // Result of the policy. A default-constructed AuthDecision is a denial.

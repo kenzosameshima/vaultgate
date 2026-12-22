@@ -163,6 +163,8 @@ fn authenticate(
         requested_level: level as i32,
         claimed_user_id: claim.cloned(),
         evidence: None,
+        issued_challenge: None,
+        challenge_issued_at: None,
     };
     let decision = AccessController::new(db, engine, key).attempt(request, capture, now());
     let audit = if decision.audit_id.is_empty() {

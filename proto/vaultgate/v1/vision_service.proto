@@ -11,7 +11,9 @@ import "vaultgate/v1/evidence.proto";
 
 service VisionService {
   // Capture one frame on the requested station, run the pipeline and return
-  // the evidence.
+  // the evidence. With a liveness challenge, capture a sequence instead and
+  // return its trace too; a service that does not support challenges returns
+  // no trace, which the core treats as liveness not established.
   //
   // Errors: INVALID_ARGUMENT for a malformed request; UNAVAILABLE when the
   // camera or a model cannot be used; DEADLINE_EXCEEDED; INTERNAL otherwise.
@@ -28,6 +30,8 @@ message AcquireRequest {
   bytes challenge_nonce = 1;
   // Station whose camera must be used.
   string station_id = 2;
+  // Head turns to record. Unset when the requested level needs no liveness.
+  LivenessChallenge liveness_challenge = 3;
 }
 
 message AcquireResponse {
