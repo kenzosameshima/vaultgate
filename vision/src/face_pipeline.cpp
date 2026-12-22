@@ -29,24 +29,38 @@ FacePipeline::FacePipeline(FacePipelineParts parts) : parts_(std::move(parts)) {
   }
 }
 
-FaceAnalysis FacePipeline::analyze(const Frame& frame) const {
+FaceAnalysis FacePipeline::analyze(const Frame& frame) const { return measure(detect(frame)); }
+
+DetectedFrame FacePipeline::detect(const Frame& frame) const {
   const cv::Mat prepared = parts_.frame_steps.apply(frame.image);  // phase 2 (photometric)
-  FaceAnalysis analysis{.frame_id = frame.frame_id,
-                        .captured_at = frame.captured_at,
-                        .detections = parts_.detector->detect(prepared),  // phase 3
-                        .embedding = std::nullopt,
+  return {.frame = frame,
+          .prepared = prepared,
+          .detections = parts_.detector->detect(prepared)};  // phase 3
+}
+
+std::optional<std::vector<float>> FacePipeline::embed(const DetectedFrame& detected) const {
+  const Detection* face = single_face(detected);
+  if (face == nullptr) {
+    return std::nullopt;
+  }
+  FaceCrop crop = parts_.aligner.align(detected.prepared, *face);  // phase 2 (geometric)
+  crop.image = parts_.face_steps.apply(crop.image);
+  return parts_.embedder->embed(crop);  // phase 4
+}
+
+FaceAnalysis FacePipeline::measure(const DetectedFrame& detected) const {
+  FaceAnalysis analysis{.frame_id = detected.frame.frame_id,
+                        .captured_at = detected.frame.captured_at,
+                        .detections = detected.detections,
+                        .embedding = embed(detected),
                         .quality = std::nullopt,
                         .liveness = {},
                         .detector_id = detector_id(),
                         .model_id = model_id(),
                         .model_version = model_version()};
-  if (analysis.detections.size() == 1) {
-    const Detection& face = analysis.detections.front();
-    FaceCrop crop = parts_.aligner.align(prepared, face);  // phase 2 (geometric)
-    crop.image = parts_.face_steps.apply(crop.image);
-    analysis.embedding = parts_.embedder->embed(crop);      // phase 4
-    analysis.quality = measure_quality(frame.image, face);  // on the raw frame
-    analysis.liveness = parts_.liveness->check(frame, face);
+  if (const Detection* face = single_face(detected)) {
+    analysis.quality = measure_quality(detected.frame.image, *face);  // on the raw frame
+    analysis.liveness = parts_.liveness->check(detected.frame, *face);
   }
   return analysis;
 }
@@ -75,6 +89,7 @@ std::optional<std::pair<std::vector<float>, Detection>> FacePipeline::embed_subj
 }
 
 std::string FacePipeline::detector_id() const { return parts_.detector->detector_id(); }
+bool FacePipeline::reports_landmarks() const { return parts_.detector->reports_landmarks(); }
 std::string FacePipeline::model_id() const { return parts_.embedder->model_id(); }
 std::string FacePipeline::model_version() const { return parts_.embedder->model_version(); }
 

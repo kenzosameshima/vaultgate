@@ -25,6 +25,7 @@
 #include "vaultgate/v1/vision_service.grpc.pb.h"
 #include "vaultgate/v1/vision_service.pb.h"
 #include "vaultgate/vision/acquisition.hpp"
+#include "vaultgate/vision/evidence.hpp"
 #include "vaultgate/vision/face_pipeline.hpp"
 #include "vaultgate/vision/pipeline.hpp"
 #include "vaultgate/vision/version.hpp"
@@ -191,6 +192,18 @@ vv::FaceAnalysis analysis_with(std::vector<vv::Detection> detections) {
   analysis.model_id = "sface_2021dec";
   analysis.model_version = "0ba9fbfa01b5";
   return analysis;
+}
+
+// gRPC may cancel a call whose deadline passes an instant before the wall clock gets there.
+TEST(StoppedByDeadline, CountsAStopJustBeforeTheDeadline) {
+  using std::chrono::milliseconds;
+  const auto now = std::chrono::system_clock::now();
+  EXPECT_TRUE(vv::stopped_by_deadline(now, now - milliseconds(1)));
+  EXPECT_TRUE(vv::stopped_by_deadline(now, now));
+  EXPECT_TRUE(vv::stopped_by_deadline(now, now + milliseconds(20)));
+  EXPECT_FALSE(vv::stopped_by_deadline(now, now + milliseconds(1000)));
+  // A call without a deadline.
+  EXPECT_FALSE(vv::stopped_by_deadline(now, std::chrono::system_clock::time_point::max()));
 }
 
 TEST(Evidence, OneFaceCarriesItsBoxEmbeddingQualityAndLiveness) {

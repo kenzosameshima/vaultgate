@@ -38,6 +38,7 @@ class ScriptedDetector final : public vv::Detector {
     return detections_;
   }
   [[nodiscard]] std::string detector_id() const override { return "scripted_detector"; }
+  [[nodiscard]] bool reports_landmarks() const override { return true; }
 
  private:
   std::shared_ptr<Seen> seen_;

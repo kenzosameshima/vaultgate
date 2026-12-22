@@ -201,6 +201,12 @@ Frame WebcamSource::read() {
   return new_frame(image, "webcam:" + std::to_string(options_.index));
 }
 
+void WebcamSource::discard_buffered() {
+  for (int i = 0; i < kBufferedFrames; ++i) {
+    (void)read();
+  }
+}
+
 void WebcamSource::close() {
   if (capture_) {
     capture_->release();

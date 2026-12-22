@@ -12,10 +12,10 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
-#include <google/protobuf/timestamp.pb.h>
 #include <grpc/impl/channel_arg_names.h>
 #include <grpcpp/grpcpp.h>  // IWYU pragma: keep
 #include <grpcpp/security/server_credentials.h>
@@ -37,6 +37,8 @@
 #include "vaultgate/v1/vision_service.grpc.pb.h"
 #include "vaultgate/v1/vision_service.pb.h"
 #include "vaultgate/vision/acquisition.hpp"
+#include "vaultgate/vision/challenge.hpp"
+#include "vaultgate/vision/evidence.hpp"
 #include "vaultgate/vision/face_pipeline.hpp"
 #include "vaultgate/vision/pipeline.hpp"
 #include "vaultgate/vision/version.hpp"
@@ -47,7 +49,18 @@ namespace {
 constexpr std::size_t kMinNonceBytes = 16;
 constexpr std::size_t kMaxNonceBytes = 64;
 constexpr std::size_t kMaxStationChars = 64;
-constexpr std::int64_t kNanosPerSecond = 1'000'000'000;
+// A challenge holds the camera, so the service bounds it whatever the caller asks. The same
+// limits as in server.py.
+constexpr int kMaxChallengeTurns = 5;
+constexpr std::uint32_t kMaxChallengeMs = 15'000;
+// How often a request waiting for the camera checks that its caller still waits.
+constexpr std::chrono::milliseconds kLockPoll{50};
+// How long a shutdown lets running calls finish. A capture may take far longer, so it is then
+// cancelled.
+constexpr std::chrono::seconds kShutdownGrace{1};
+// How far gRPC's clock may be ahead of the wall clock at a deadline. Generous: a caller that
+// cancels this close to its own deadline never sees the status.
+constexpr std::chrono::milliseconds kDeadlineSlack{100};
 
 // One JSON line on stderr, the log format of the Python service.
 void log_line(const std::string& level, const std::string& message, const std::string& station) {
@@ -74,36 +87,27 @@ bool valid_station(const std::string& station) {
                      [](char c) { return station_char(c, false); });
 }
 
-v1::LivenessMethod contract_value(LivenessMethod method) {
-  switch (method) {
-    case LivenessMethod::kBlink:
-      return v1::LIVENESS_METHOD_BLINK;
-    case LivenessMethod::kActiveChallenge:
-      return v1::LIVENESS_METHOD_ACTIVE_CHALLENGE;
-    case LivenessMethod::kNone:
-      break;
+// Why a challenge is malformed, or nothing.
+std::optional<std::string> challenge_problem(const v1::LivenessChallenge& challenge) {
+  if (challenge.turns_size() < 1 || challenge.turns_size() > kMaxChallengeTurns) {
+    return "liveness_challenge must have 1 to " + std::to_string(kMaxChallengeTurns) + " turns";
   }
-  return v1::LIVENESS_METHOD_NONE;
-}
-
-void set_timestamp(google::protobuf::Timestamp& out, std::chrono::system_clock::time_point at) {
-  const auto nanos =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(at.time_since_epoch()).count();
-  auto seconds = nanos / kNanosPerSecond;
-  auto rest = nanos % kNanosPerSecond;
-  if (rest < 0) {  // before 1970: nanos must stay in [0, 1e9)
-    rest += kNanosPerSecond;
-    --seconds;
+  if (!std::ranges::all_of(challenge.turns(), [](int turn) {
+        return turn == v1::HEAD_TURN_LEFT || turn == v1::HEAD_TURN_RIGHT;
+      })) {
+    return "liveness_challenge has an unspecified or unknown turn";
   }
-  out.set_seconds(seconds);
-  out.set_nanos(static_cast<std::int32_t>(rest));
+  if (challenge.max_duration_ms() < 1 || challenge.max_duration_ms() > kMaxChallengeMs) {
+    return "liveness_challenge.max_duration_ms must be 1 to " + std::to_string(kMaxChallengeMs);
+  }
+  return std::nullopt;
 }
 
 class VisionServiceImpl final : public v1::VisionService::Service {
  public:
   explicit VisionServiceImpl(EvidenceSource& source) : source_(&source) {}
 
-  grpc::Status Acquire(grpc::ServerContext* /*context*/, const v1::AcquireRequest* request,
+  grpc::Status Acquire(grpc::ServerContext* context, const v1::AcquireRequest* request,
                        v1::AcquireResponse* response) override {
     const std::size_t nonce = request->challenge_nonce().size();
     if (nonce < kMinNonceBytes || nonce > kMaxNonceBytes) {
@@ -113,9 +117,21 @@ class VisionServiceImpl final : public v1::VisionService::Service {
       return {grpc::StatusCode::INVALID_ARGUMENT,
               "station_id must be 1-64 characters of letters, digits, '.', '_' or '-'"};
     }
+    if (request->has_liveness_challenge()) {
+      if (const auto problem = challenge_problem(request->liveness_challenge())) {
+        return {grpc::StatusCode::INVALID_ARGUMENT, *problem};
+      }
+    }
     v1::VisionEvidence evidence;
     try {
-      evidence = source_->acquire(request->station_id());
+      evidence = capture(*context, *request);
+    } catch (const CaptureStoppedError& error) {
+      // Usually the caller already knows. A deadline may be noticed here first, though, and
+      // must not reach the caller as a cancellation.
+      log_line("INFO", std::string("capture stopped: ") + error.what(), request->station_id());
+      const bool late = stopped_by_deadline(std::chrono::system_clock::now(), context->deadline());
+      return {late ? grpc::StatusCode::DEADLINE_EXCEEDED : grpc::StatusCode::CANCELLED,
+              "the capture was stopped"};
     } catch (const AcquisitionError& error) {
       log_line("WARNING", std::string("evidence unavailable: ") + error.what(),
                request->station_id());
@@ -139,7 +155,7 @@ class VisionServiceImpl final : public v1::VisionService::Service {
       evidence.set_frame_id(new_frame({}, "").frame_id);
     }
     if (!evidence.has_captured_at()) {
-      set_timestamp(*evidence.mutable_captured_at(), std::chrono::system_clock::now());
+      *evidence.mutable_captured_at() = to_timestamp(std::chrono::system_clock::now());
     }
     *response->mutable_evidence() = std::move(evidence);
     return grpc::Status::OK;
@@ -157,6 +173,16 @@ class VisionServiceImpl final : public v1::VisionService::Service {
   }
 
  private:
+  v1::VisionEvidence capture(const grpc::ServerContext& context,
+                             const v1::AcquireRequest& request) {
+    if (!request.has_liveness_challenge()) {
+      return source_->acquire(request.station_id());
+    }
+    return source_->record(request.station_id(), request.liveness_challenge(), [&context] {
+      return context.IsCancelled() || std::chrono::system_clock::now() >= context.deadline();
+    });
+  }
+
   EvidenceSource* source_;
 };
 
@@ -190,44 +216,34 @@ std::string endpoint(const std::string& address, std::uint16_t port) {
 
 }  // namespace
 
-v1::VisionEvidence to_evidence(const FaceAnalysis& analysis) {
-  v1::VisionEvidence evidence;
-  evidence.set_frame_id(analysis.frame_id);
-  set_timestamp(*evidence.mutable_captured_at(), analysis.captured_at);
-  evidence.set_face_count(static_cast<std::uint32_t>(face_count(analysis)));
-  evidence.set_model_id(analysis.model_id);
-  evidence.set_model_version(analysis.model_version);
-  evidence.set_detector_id(analysis.detector_id);
-  evidence.set_liveness_method(contract_value(analysis.liveness.method));
-  evidence.set_liveness_score(static_cast<float>(analysis.liveness.score));
-  if (face_count(analysis) == 1 && analysis.embedding && analysis.quality) {
-    const Box& box = analysis.detections.front().box;
-    v1::BoundingBox& bbox = *evidence.mutable_bbox();
-    bbox.set_x(static_cast<float>(box.x));
-    bbox.set_y(static_cast<float>(box.y));
-    bbox.set_width(static_cast<float>(box.width));
-    bbox.set_height(static_cast<float>(box.height));
-    evidence.mutable_embedding()->Add(analysis.embedding->begin(), analysis.embedding->end());
-    const Quality& q = *analysis.quality;
-    v1::QualityMetrics& quality = *evidence.mutable_quality();
-    quality.set_sharpness(static_cast<float>(q.sharpness));
-    quality.set_brightness(static_cast<float>(q.brightness));
-    quality.set_contrast(static_cast<float>(q.contrast));
-    quality.set_face_size_px(static_cast<float>(q.face_size_px));
-    quality.set_yaw_deg(static_cast<float>(q.yaw_deg));
-    quality.set_pitch_deg(static_cast<float>(q.pitch_deg));
-    quality.set_roll_deg(static_cast<float>(q.roll_deg));
-  }
-  return evidence;
+bool stopped_by_deadline(std::chrono::system_clock::time_point now,
+                         std::chrono::system_clock::time_point deadline) {
+  return now + kDeadlineSlack >= deadline;
 }
 
 PipelineEvidenceSource::PipelineEvidenceSource(std::unique_ptr<FrameSource> frames,
-                                               FacePipeline pipeline)
-    : frames_(std::move(frames)), pipeline_(std::move(pipeline)) {}
+                                               FacePipeline pipeline, Clock clock)
+    : frames_(std::move(frames)), pipeline_(std::move(pipeline)), clock_(std::move(clock)) {}
 
 v1::VisionEvidence PipelineEvidenceSource::acquire(const std::string& /*station_id*/) {
   const std::scoped_lock guard(lock_);
   return to_evidence(pipeline_.analyze(frames_->read()));
+}
+
+v1::VisionEvidence PipelineEvidenceSource::record(const std::string& /*station_id*/,
+                                                  const v1::LivenessChallenge& challenge,
+                                                  const Stopped& stopped) {
+  if (!pipeline_.reports_landmarks()) {
+    throw ModelError(pipeline_.detector_id() +
+                     " reports no landmarks, so it cannot serve a liveness challenge");
+  }
+  std::unique_lock guard(lock_, std::defer_lock);
+  while (!guard.try_lock_for(kLockPoll)) {
+    if (stopped()) {
+      throw CaptureStoppedError("the caller stopped waiting for a busy camera");
+    }
+  }
+  return record_challenge(*frames_, pipeline_, challenge, stopped, clock_);
 }
 
 SourceInfo PipelineEvidenceSource::describe() const {
@@ -277,7 +293,7 @@ void VisionServer::wait() { state_->server->Wait(); }
 void VisionServer::shutdown() {
   if (state_ && state_->server && !state_->stopped) {
     state_->stopped = true;
-    state_->server->Shutdown();
+    state_->server->Shutdown(std::chrono::system_clock::now() + kShutdownGrace);
   }
 }
 

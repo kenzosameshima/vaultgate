@@ -85,7 +85,7 @@ endif()
 
 # --- service ------------------------------------------------------------------
 find_package(nlohmann_json CONFIG REQUIRED)
-add_library(vaultgate_vision_service src/service.cpp)
+add_library(vaultgate_vision_service src/service.cpp src/evidence.cpp src/challenge.cpp)
 target_link_libraries(vaultgate_vision_service PUBLIC vaultgate::vision vaultgate_proto
                                                PRIVATE nlohmann_json::nlohmann_json)
 if(WIN32)
@@ -109,7 +109,7 @@ if(VAULTGATE_BUILD_TESTS)
   add_executable(vaultgate_vision_tests tests/version_test.cpp tests/pipeline_test.cpp
                                         tests/preprocessing_test.cpp tests/acquisition_test.cpp
                                         tests/face_pipeline_test.cpp tests/config_test.cpp
-                                        tests/service_test.cpp)
+                                        tests/service_test.cpp tests/challenge_test.cpp)
   target_link_libraries(vaultgate_vision_tests PRIVATE vaultgate_vision_service GTest::gtest_main
                                                        nlohmann_json::nlohmann_json)
   # The tests read the shared vectors and the pinned models from the repository.

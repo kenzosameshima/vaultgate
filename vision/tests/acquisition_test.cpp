@@ -204,6 +204,29 @@ TEST(Acquisition, ACameraThatWillNotOpenOrReturnsNothingIsAnAcquisitionError) {
   EXPECT_THROW((void)empty.read(), vv::AcquisitionError);
 }
 
+TEST(Acquisition, DiscardingTheCameraBufferLeavesOnlyLaterFrames) {
+  // With a driver that queues at most kBufferedFrames frames, the next one is new.
+  std::vector<cv::Mat> frames;
+  for (int n = 0; n < vv::kBufferedFrames; ++n) {
+    frames.push_back(pattern(16, 12, n));
+  }
+  frames.push_back(pattern(16, 12, 100));
+  vv::WebcamSource source({}, fake_camera(std::make_shared<CameraLog>(), true, frames));
+  source.discard_buffered();
+  EXPECT_TRUE(same(source.read().image, pattern(16, 12, 100)));
+
+  vv::WebcamSource silent({}, fake_camera(std::make_shared<CameraLog>(), true, {}));
+  EXPECT_THROW(silent.discard_buffered(), vv::AcquisitionError);
+}
+
+TEST(Acquisition, DiscardingDoesNotConsumeTheImagesOfADirectory) {
+  const TempDir dir;
+  write_png(dir.path() / "a.png", pattern(8, 8, 1));
+  vv::DirectorySource source(dir.path());
+  source.discard_buffered();
+  EXPECT_EQ(source.read().source, "file:a.png");
+}
+
 TEST(Acquisition, AWebcamIsReleasedWhenTheSourceIsDestroyed) {
   auto log = std::make_shared<CameraLog>();
   {

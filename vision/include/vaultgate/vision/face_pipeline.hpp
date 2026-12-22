@@ -39,6 +39,8 @@ class Detector {
 
   [[nodiscard]] virtual std::vector<Detection> detect(const cv::Mat& frame) = 0;
   [[nodiscard]] virtual std::string detector_id() const = 0;
+  // Whether detections carry landmarks, which a liveness challenge needs.
+  [[nodiscard]] virtual bool reports_landmarks() const = 0;
 };
 
 // Phase 4: turns an aligned face crop into a feature vector.
@@ -83,6 +85,18 @@ class NoLivenessCheck final : public LivenessChecker {
   [[nodiscard]] LivenessResult check(const Frame& frame, const Detection& face) override;
 };
 
+// A frame after phases 2 (photometric) and 3: what a face can still be measured on.
+struct DetectedFrame {
+  Frame frame;
+  cv::Mat prepared;
+  std::vector<Detection> detections;
+};
+
+// The face, or null unless there is exactly one. It points into `detected`.
+[[nodiscard]] inline const Detection* single_face(const DetectedFrame& detected) {
+  return detected.detections.size() == 1 ? &detected.detections.front() : nullptr;
+}
+
 // Everything the pipeline measured on one frame.
 struct FaceAnalysis {
   std::string frame_id;
@@ -116,6 +130,14 @@ class FacePipeline {
 
   [[nodiscard]] FaceAnalysis analyze(const Frame& frame) const;
 
+  // The two halves of analyze(), for captures that do not embed every frame: detect() runs
+  // phases 2 (photometric) and 3, and measure() the rest.
+  [[nodiscard]] DetectedFrame detect(const Frame& frame) const;
+  [[nodiscard]] FaceAnalysis measure(const DetectedFrame& detected) const;
+
+  // The embedding of the frame's face; nothing unless there is exactly one.
+  [[nodiscard]] std::optional<std::vector<float>> embed(const DetectedFrame& detected) const;
+
   // The embedding of the largest face whose box contains the image centre, or nothing; for
   // evaluation datasets only. Datasets such as LFW are cropped around one subject but often
   // show other people behind them, which analyze() would refuse.
@@ -123,6 +145,7 @@ class FacePipeline {
       const cv::Mat& image) const;
 
   [[nodiscard]] std::string detector_id() const;
+  [[nodiscard]] bool reports_landmarks() const;
   [[nodiscard]] std::string model_id() const;
   [[nodiscard]] std::string model_version() const;
 

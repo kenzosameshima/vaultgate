@@ -384,6 +384,7 @@ class YuNetPhase final : public Detector {
       : detector_(model, config.options), id_(config.model) {}
   std::vector<Detection> detect(const cv::Mat& frame) override { return detector_.detect(frame); }
   [[nodiscard]] std::string detector_id() const override { return id_; }
+  [[nodiscard]] bool reports_landmarks() const override { return true; }
 
  private:
   YuNetDetector detector_;
