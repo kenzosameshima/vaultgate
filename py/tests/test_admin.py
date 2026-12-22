@@ -1,4 +1,4 @@
-"""Administrative operations: erasing a user, with its audit record."""
+"""Administrative operations: erasing a user and lifting one lockout, each with its audit record."""
 
 import json
 import sqlite3
@@ -11,7 +11,7 @@ import pytest
 
 from policy_fixtures import ANA_FACE, MINISTER_FACE, NOW, STRANGER_FACE, TOY, engine, evidence
 from vaultgate.access import AccessController
-from vaultgate.admin import remove_user
+from vaultgate.admin import remove_user, unlock
 from vaultgate.audit import AuditLog
 from vaultgate.database import connect, transaction
 from vaultgate.errors import VaultError
@@ -161,3 +161,65 @@ def copies(ciphertexts: list[bytes], path: Path) -> int:
     """How many of ``ciphertexts`` have any 16-byte block in the file."""
     data = path.read_bytes()
     return sum(any(c[k : k + 16] in data for k in range(0, len(c) - 15, 16)) for c in ciphertexts)
+
+
+# --- lifting a lockout --------------------------------------------------------------------
+
+
+def test_unlock_clears_one_user_at_one_station_and_is_audited(db: sqlite3.Connection) -> None:
+    lock_out(db, "ana")
+    lock_out(db, "ana", "door-2")
+    lock_out(db, "minister")
+    lock_out(db, None)
+
+    audit_id = unlock(db, "door-1", "ana", now=LATER)
+
+    assert audit_id == len(events(db))
+    assert events(db)[-1] == {
+        "kind": "unlock",
+        "station_id": "door-1",
+        "claimed_user_id": "ana",
+        "failures": 0,
+        "strikes": 1,
+        "locked_until": "2026-11-16T12:00:30+00:00",
+        "at": "2026-11-16T13:00:00+00:00",
+    }
+    assert attempt(db, "ana", ANA_FACE) == "GRANTED"
+    assert attempt(db, "ana", ANA_FACE, "door-2") == "LOCKED_OUT"
+    assert attempt(db, "minister", MINISTER_FACE) == "LOCKED_OUT"
+    assert attempt(db, None, ANA_FACE) == "LOCKED_OUT"
+    assert AuditLog(db).verify().intact
+
+
+def test_unlock_clears_the_anonymous_key_of_one_station(db: sqlite3.Connection) -> None:
+    lock_out(db, None)
+    lock_out(db, None, "door-2")
+    lock_out(db, "minister")  # not ana: a match in 1:N respects that user's own lockout
+
+    unlock(db, "door-1", None, now=LATER)
+
+    assert events(db)[-1]["claimed_user_id"] is None
+    assert attempt(db, None, ANA_FACE) == "GRANTED"
+    assert attempt(db, None, ANA_FACE, "door-2") == "LOCKED_OUT"
+    assert attempt(db, "minister", MINISTER_FACE) == "LOCKED_OUT"
+
+
+def test_unlock_without_recorded_failures_is_an_error_and_writes_nothing(
+    db: sqlite3.Connection,
+) -> None:
+    lock_out(db, "ana")
+    before = len(events(db))
+    with pytest.raises(VaultError, match="no failures recorded for ana at door-2"):
+        unlock(db, "door-2", "ana", now=LATER)
+    with pytest.raises(VaultError, match="no failures recorded for unclaimed attempts at door-1"):
+        unlock(db, "door-1", None, now=LATER)
+    assert len(events(db)) == before
+
+
+def test_an_unlock_that_cannot_be_audited_unlocks_nothing(db: sqlite3.Connection) -> None:
+    lock_out(db, "ana")
+    refuse_audit_writes(db)
+    with pytest.raises(sqlite3.Error, match="disk full"):
+        unlock(db, "door-1", "ana", now=LATER)
+    db.execute("DROP TRIGGER audit_full")
+    assert attempt(db, "ana", ANA_FACE) == "LOCKED_OUT"

@@ -4,6 +4,7 @@
     vaultgate enrol USER --clearance general [--images DIR] [--samples 3]
     vaultgate authenticate --station door-1 --level general [--claim USER]
     vaultgate remove USER [--yes]
+    vaultgate unlock --station door-1 (--claim USER | --anonymous)
     vaultgate audit verify
 
 Enrolment runs the reference pipeline in this process, on a directory of
@@ -13,13 +14,14 @@ the vision service for evidence over gRPC (start it with
 perception side.
 
 ``remove`` erases a user and every template, after the user id is typed at a
-prompt or with ``--yes``. It does not ask who is running it: access to the
-database file is the only control.
+prompt or with ``--yes``. ``unlock`` clears the failures of exactly one key: a
+claimed user at a station, or that station's unclaimed attempts. Neither asks
+who is running it: access to the database file is the only control.
 
 Exit status: 0 on success (access granted, audit chain intact); 1 when access
 is denied, enrolment found too few usable faces, a removal was not confirmed or
-the audit chain is broken; 2 on usage or configuration errors, or an unknown
-user to remove.
+the audit chain is broken; 2 on usage or configuration errors, an unknown user
+to remove or nothing to unlock.
 """
 
 import argparse
@@ -32,7 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from vaultgate.access import AccessController, capture_templates
-from vaultgate.admin import remove_user
+from vaultgate.admin import remove_user, unlock
 from vaultgate.audit import AuditLog
 from vaultgate.database import connect
 from vaultgate.errors import VaultError, VaultGateError
@@ -170,6 +172,13 @@ def _confirmed(user_id: str) -> bool:
         return False
 
 
+def cmd_unlock(args: argparse.Namespace) -> int:
+    with closing(_open_db(args)) as db:
+        seq = unlock(db, args.station, args.claim, now=datetime.now(UTC))
+    print(f"unlocked {args.claim or 'unclaimed attempts'} at {args.station}; audit record {seq}")
+    return 0
+
+
 def cmd_audit_verify(args: argparse.Namespace) -> int:
     with closing(_open_db(args)) as db:
         result = AuditLog(db).verify()
@@ -223,6 +232,13 @@ def build_parser() -> argparse.ArgumentParser:
     remove.set_defaults(func=cmd_remove)
     remove.add_argument("user", type=user_id)
     remove.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+
+    lift = commands.add_parser("unlock", help="clear one lockout at one station")
+    lift.set_defaults(func=cmd_unlock)
+    lift.add_argument("--station", required=True, type=station_id)
+    key = lift.add_mutually_exclusive_group(required=True)
+    key.add_argument("--claim", type=user_id, help="the claimed user to unlock")
+    key.add_argument("--anonymous", action="store_true", help="unlock unclaimed attempts")
 
     audit = commands.add_parser("audit", help="inspect the audit log")
     audit_commands = audit.add_subparsers(dest="audit_command", required=True, metavar="command")
