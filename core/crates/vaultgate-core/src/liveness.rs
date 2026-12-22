@@ -179,6 +179,12 @@ fn check_performance(
     let turns = turns(&shifts, gate)
         .filter(|turns| turns.iter().map(|t| t.direction).eq(issued.turns.clone()))
         .ok_or("the turns are not the ones of the challenge")?;
+    if turns
+        .iter()
+        .any(|turn| turn.largest_step > gate.max_step_share * turn.peak)
+    {
+        return Err("a turn is not gradual");
+    }
 
     let embeddings: Vec<&[f32]> = trace.frames.iter().map(|f| &f.embedding[..]).collect();
     let (Some(first), Some(&last)) = (embeddings.first(), embeddings.last()) else {
@@ -188,13 +194,8 @@ fn check_performance(
         return Err("a key frame has no embedding");
     }
     for turn in &turns {
-        let peak = turn
-            .frames
-            .iter()
-            .map(|&n| shifts[n].abs())
-            .fold(0.0, f64::max);
-        let is_key =
-            |&n: &usize| !embeddings[n].is_empty() && shifts[n].abs() >= peak - gate.peak_tolerance;
+        let nearest = turn.peak - gate.peak_tolerance;
+        let is_key = |&n: &usize| !embeddings[n].is_empty() && shifts[n].abs() >= nearest;
         if !turn.frames.iter().any(is_key) {
             return Err("a key frame has no embedding");
         }
@@ -214,25 +215,43 @@ struct Turn {
     direction: i32,
     /// Frames in which the head was turned far enough.
     frames: Vec<usize>,
+    /// The furthest shift.
+    peak: f64,
+    /// Largest change between consecutive frames, from the last frontal frame before the
+    /// turn to the first one after it.
+    largest_step: f64,
 }
 
 /// The turns performed, or `None` if one follows another without a return.
+///
+/// The last frame must be frontal, or the steps of the last turn are not complete.
 fn turns(shifts: &[f64], gate: &LivenessPolicy) -> Option<Vec<Turn>> {
     let mut done = Vec::new();
     let mut current: Option<Turn> = None;
+    let mut largest_step = 0.0_f64;
+    let mut previous = 0.0;
     for (n, shift) in shifts.iter().enumerate() {
+        largest_step = largest_step.max((shift - previous).abs());
+        previous = *shift;
         if shift.abs() <= gate.max_return_shift {
-            done.extend(current.take());
+            done.extend(current.take().map(|turn| Turn {
+                largest_step,
+                ..turn
+            }));
+            largest_step = 0.0;
         } else if shift.abs() >= gate.min_turn_shift {
             let direction = if *shift > 0.0 { LEFT } else { RIGHT };
             let turn = current.get_or_insert(Turn {
                 direction,
                 frames: Vec::new(),
+                peak: 0.0,
+                largest_step: 0.0,
             });
             if turn.direction != direction {
                 return None;
             }
             turn.frames.push(n);
+            turn.peak = turn.peak.max(shift.abs());
         }
     }
     done.extend(current);

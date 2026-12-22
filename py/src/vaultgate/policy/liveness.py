@@ -166,6 +166,8 @@ def _performance_problem(evidence: evidence_pb2.VisionEvidence, gate: LivenessPo
     turns = _turns(shifts, gate)
     if turns is None or [turn.direction for turn in turns] != list(trace.challenge.turns):
         return "the turns are not the ones of the challenge"
+    if any(turn.largest_step > gate.max_step_share * turn.peak for turn in turns):
+        return "a turn is not gradual"
     return _identity_problem(evidence, shifts, turns, gate)
 
 
@@ -181,10 +183,8 @@ def _identity_problem(
     if not embeddings[0] or not last:
         return "a key frame has no embedding"
     for turn in turns:
-        peak = max(abs(shifts[n]) for n in turn.frames)
-        if not any(
-            embeddings[n] and abs(shifts[n]) >= peak - gate.peak_tolerance for n in turn.frames
-        ):
+        nearest = turn.peak - gate.peak_tolerance
+        if not any(embeddings[n] and abs(shifts[n]) >= nearest for n in turn.frames):
             return "a key frame has no embedding"
     if last != list(evidence.embedding):
         return "the trace does not end in the matched capture"
@@ -199,15 +199,28 @@ class _Turn:
     direction: int
     # Frames in which the head was turned far enough.
     frames: list[int] = field(default_factory=list)
+    # The furthest shift, and the largest change between consecutive frames from the
+    # last frontal frame before the turn to the first one after it.
+    peak: float = 0.0
+    largest_step: float = 0.0
 
 
 def _turns(shifts: Sequence[float], gate: LivenessPolicy) -> list[_Turn] | None:
-    """The turns performed, or ``None`` if one follows another without a return."""
+    """The turns performed, or ``None`` if one follows another without a return.
+
+    The last frame must be frontal, or the steps of the last turn are not measured.
+    """
     turns: list[_Turn] = []
     turned = False
+    largest_step = 0.0
     for n, shift in enumerate(shifts):
+        if n > 0:
+            largest_step = max(largest_step, abs(shift - shifts[n - 1]))
         if abs(shift) <= gate.max_return_shift:
+            if turned:
+                turns[-1].largest_step = largest_step
             turned = False
+            largest_step = 0.0
         elif abs(shift) >= gate.min_turn_shift:
             direction = LEFT if shift > 0 else RIGHT
             if not turned:
@@ -216,6 +229,7 @@ def _turns(shifts: Sequence[float], gate: LivenessPolicy) -> list[_Turn] | None:
             elif turns[-1].direction != direction:
                 return None
             turns[-1].frames.append(n)
+            turns[-1].peak = max(turns[-1].peak, abs(shift))
     return turns
 
 

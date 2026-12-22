@@ -87,8 +87,12 @@ def perform(
     if kind == "not issued":
         return
     asked = [FLIP[turns[0]], *turns[1:]] if kind == "wrong turn" else turns
-    points = {"points": PRINT, "yaws": path(turns, peak_deg=50)} if kind == "print" else {}
-    done = Capture(turns, asked=asked, face=face, now=now, **points).request()  # type: ignore[arg-type]
+    shown: dict[str, object] = {}
+    if kind == "print":
+        shown = {"points": PRINT, "yaws": path(turns, peak_deg=50)}
+    elif kind == "hard cut":
+        shown = {"yaws": [0, *(yaw for t in turns for yaw in (30 if t == LEFT else -30, 0))]}
+    done = Capture(turns, asked=asked, face=face, now=now, **shown).request()  # type: ignore[arg-type]
     req.issued_challenge.CopyFrom(done.issued_challenge)
     req.challenge_issued_at.CopyFrom(done.challenge_issued_at)
     trace = done.evidence.liveness_trace
@@ -282,7 +286,7 @@ def test_decisions_are_deterministic(scenario: Scenario) -> None:
 # --- 4. liveness ---------------------------------------------------------------------
 
 
-KINDS = ["live", "not issued", "wrong turn", "print", "replay", "swap", "no trace"]
+KINDS = ["live", "not issued", "wrong turn", "print", "hard cut", "replay", "swap", "no trace"]
 
 
 @st.composite
