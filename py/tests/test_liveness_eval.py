@@ -256,3 +256,7 @@ def test_the_committed_page_comes_from_the_current_code_and_limits(
     assert abs(int(published.split()[0]) - outcome.accepted) <= on_a_limit <= 2
     if section == "## Attacks":  # the page gives the largest shift, to three decimals
         assert outcome.shift_p99 == pytest.approx(float(cells[-2]), abs=0.0005 + NUDGE)
+
+
+def test_the_simulation_asks_as_many_turns_as_the_policy() -> None:
+    assert GATE.challenge_turns == experiments.TURNS

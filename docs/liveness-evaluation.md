@@ -18,7 +18,7 @@ uv run python -m vaultgate.evaluation.liveness --trials 400 --seed 20261222
 ```
 
 - **Code**: vaultgate 0.1.0
-- **Limits**: `config/policy.yaml` version 2026.12.2, status `uncalibrated`
+- **Limits**: `config/policy.yaml` version 2026.12.3, status `uncalibrated`
 - **Trials**: 400 per condition, seed 20261222. Intervals are 95%
   Wilson score intervals: they cover the sampling of the simulation, not its realism.
 
@@ -334,7 +334,7 @@ Two more points for the calibration:
   camera; landmark noise of 2% of the eye distance plus
   0.5 px; the head comes back to within 2 degrees and
   starts within 3 degrees of frontal (standard deviations). The number of
-  turns is an assumption: the core does not issue challenges yet.
+  turns is `challenge_turns` in the policy, unmeasured like the limits.
 - **Camera.** An ideal 640x480 pinhole with a field of view of 60 degrees: no lens
   distortion, blur or exposure. The time between frames varies by 5% (standard
   deviation), except in the table of the cost.

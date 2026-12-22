@@ -33,8 +33,7 @@ type Challenge = evidence_pb2.LivenessChallenge
 type Trial = Callable[[float, Challenge, Rng], Scene]
 
 NOMINAL = Style()
-# Turns per challenge, unless a sweep varies them. The core does not issue challenges
-# yet, so the number is an assumption.
+# Turns per challenge, unless a sweep varies them: `challenge_turns` of the shipped policy.
 TURNS = 3
 # A limit "looks tight" when more than this share of nominal performances breaks it, and
 # "looks loose" when 99% of them stay clear of it by this factor.

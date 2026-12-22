@@ -15,6 +15,7 @@ from vaultgate.v1 import auth_pb2, evidence_pb2
 # the gates after it stay testable. The shipped policy does neither.
 LIVENESS = {
     "status": "calibrated",
+    "challenge_turns": 2,
     "max_duration_ms": 6000,
     "max_frame_gap_ms": 250,
     "max_movement": 0.35,

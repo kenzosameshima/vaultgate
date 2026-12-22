@@ -13,6 +13,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::matching::{Direction, Metric};
 
+/// Most head turns the vision service accepts in one challenge; a policy that asks for
+/// more would be refused at every attempt.
+pub const MAX_CHALLENGE_TURNS: u32 = 5;
+/// Longest challenge the vision service accepts, in milliseconds.
+pub const MAX_CHALLENGE_MS: u32 = 15_000;
+
 /// A configuration that cannot be used; the engine refuses to start with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError(pub String);
@@ -169,7 +175,10 @@ pub enum CheckStatus {
 pub struct LivenessPolicy {
     /// `uncalibrated` denies whatever the trace shows.
     pub status: CheckStatus,
-    /// Longest capture, also when the issued challenge allows more.
+    /// Head turns the core asks for; each is drawn, so n turns are guessed once in 2^n.
+    pub challenge_turns: u32,
+    /// Time the core gives for them, and the longest capture it accepts, also when the
+    /// issued challenge allows more.
     pub max_duration_ms: u32,
     /// Longest time between consecutive frames.
     pub max_frame_gap_ms: u32,
@@ -197,8 +206,15 @@ pub struct LivenessPolicy {
 
 impl LivenessPolicy {
     fn validate(&self) -> Result<(), ConfigError> {
-        if !(1..=60_000).contains(&self.max_duration_ms) {
-            return Err(invalid("liveness: max_duration_ms must be in 1..=60000"));
+        if !(1..=MAX_CHALLENGE_TURNS).contains(&self.challenge_turns) {
+            return Err(invalid(format!(
+                "liveness: challenge_turns must be in 1..={MAX_CHALLENGE_TURNS}"
+            )));
+        }
+        if !(1..=MAX_CHALLENGE_MS).contains(&self.max_duration_ms) {
+            return Err(invalid(format!(
+                "liveness: max_duration_ms must be in 1..={MAX_CHALLENGE_MS}"
+            )));
         }
         if !(1..=self.max_duration_ms).contains(&self.max_frame_gap_ms) {
             return Err(invalid(
@@ -534,7 +550,8 @@ mod tests {
             "quality": {"min_sharpness": 30, "min_brightness": 40, "max_brightness": 220,
                         "min_contrast": 10, "min_face_px": 80, "max_abs_yaw_deg": 30,
                         "max_abs_pitch_deg": 25, "max_abs_roll_deg": 20},
-            "liveness": {"status": "calibrated", "max_duration_ms": 6000, "max_frame_gap_ms": 250,
+            "liveness": {"status": "calibrated", "challenge_turns": 2,
+                         "max_duration_ms": 6000, "max_frame_gap_ms": 250,
                          "max_movement": 0.35, "min_landmark_span_px": 10, "min_axis_sine": 0.5,
                          "max_frontal_parallax": 0.12, "max_return_shift": 0.08,
                          "min_turn_shift": 0.15, "max_step_share": 0.75, "peak_tolerance": 0.03,
@@ -592,7 +609,10 @@ mod tests {
     #[test]
     fn liveness_limits_out_of_range_are_refused() {
         for (key, value) in [
+            ("challenge_turns", json!(0)),
+            ("challenge_turns", json!(6)),
             ("max_duration_ms", json!(0)),
+            ("max_duration_ms", json!(15_001)),
             ("max_duration_ms", json!(200)),
             ("max_frame_gap_ms", json!(0)),
             ("max_movement", json!(0)),
@@ -614,6 +634,30 @@ mod tests {
         let mut nan: PolicyConfig = serde_json::from_value(policy("mid", "required")).unwrap();
         nan.liveness.max_movement = f64::NAN;
         assert!(nan.validate().is_err());
+    }
+
+    /// The same requests both vision services are tested with, as policy limits.
+    #[test]
+    fn a_policy_only_asks_what_the_vision_service_accepts() {
+        let captures: Value = serde_json::from_str(include_str!(
+            "../../../../proto/testdata/liveness_capture.json"
+        ))
+        .unwrap();
+        let mut seen = [0, 0];
+        for asked in captures["requests"].as_array().unwrap() {
+            let turns = asked["turns"].as_array().unwrap();
+            if !turns.iter().all(|t| *t == json!(1) || *t == json!(2)) {
+                continue; // the core never draws an unknown turn
+            }
+            let accepted = asked["accepted"].as_bool().unwrap();
+            let mut value = policy("mid", "required");
+            value["liveness"]["challenge_turns"] = json!(turns.len());
+            value["liveness"]["max_duration_ms"] = asked["max_duration_ms"].clone();
+            let policy: PolicyConfig = serde_json::from_value(value).unwrap();
+            assert_eq!(policy.validate().is_ok(), accepted, "{asked}");
+            seen[usize::from(accepted)] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
     }
 
     #[test]
