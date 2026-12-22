@@ -15,4 +15,7 @@ cannot be lost.
 **Consequences.** The chain proves edits, not completeness: someone who can
 write the database can drop the newest records or rewrite the whole chain (T16).
 Signed checkpoints or an external anchor would close that and are future work.
-A denial that cannot be written is only logged.
+A denial that cannot be written is only logged. Removing a user and lifting a
+lockout append their own records (`removal`, `unlock`) in the same transaction as
+the change. Records are never rewritten, so a removed user's id stays in the
+chain (T23).

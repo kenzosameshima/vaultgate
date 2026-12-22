@@ -153,12 +153,21 @@ uv run vaultgate enrol ana --clearance general --images path/to/ana/   # or the 
 uv run python -m vaultgate.vision_service --source pipeline            # in another terminal
 uv run vaultgate authenticate --station door-1 --level general         # exit 0 only when granted
 uv run vaultgate authenticate --station door-1 --level minister --claim ana
+uv run vaultgate unlock --station door-1 --claim ana                   # or --anonymous for unclaimed attempts
+uv run vaultgate remove ana                                            # asks for the user id; --yes skips that
 uv run vaultgate audit verify
 ```
 
 Enrolment keeps only frames with exactly one face that passes the policy's
 quality gate. Levels 2 and 3 require liveness, which the stub never
 establishes, so they deny until Phase 4.
+
+`unlock` clears exactly one lockout; a user locked at a station stays locked
+there for unclaimed attempts too, until their own key is unlocked. `remove`
+erases the user and every template from the database file, but the audit log
+keeps the user id, and so do any lockouts. Both are audited. There is no
+administrator authentication: whoever can open the database file can run them
+(threat model, T14, T23 and T24).
 
 ## Rust decision core
 
