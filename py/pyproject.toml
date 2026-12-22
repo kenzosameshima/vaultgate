@@ -21,7 +21,7 @@ dependencies = [
     # 4.x on purpose: OpenCV 5.0 moved the Haar cascade classifier (and its data
     # files) out of the main package; the classic baseline needs it.
     "opencv-python-headless>=4.14.0.94,<5",
-    "protobuf>=7.36.2",
+    "protobuf>=7.37.1",
     "pydantic>=2.14.3",
     "pyyaml>=6.0.3",
 ]

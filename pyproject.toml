@@ -11,16 +11,16 @@ vaultgate = { workspace = true }
 [dependency-groups]
 dev = [
     "vaultgate",
-    "grpcio-tools>=1.85.1",
-    "hypothesis>=6.170.15",
-    "mypy>=2.4.1",
+    "grpcio-tools>=1.86.1",
+    "hypothesis>=6.177.1",
+    "mypy>=2.5.0",
     "mypy-protobuf>=5.1.0",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
-    "ruff>=0.17.5",
-    "types-grpcio>=1.85.0.20261028",
-    "types-protobuf>=7.35.1.20260906",
+    "ruff>=0.17.8",
+    "types-grpcio>=1.86.1.20261217",
+    "types-protobuf>=7.37.0.20261218",
     "types-pyyaml>=6.0.12.20261217",
 ]
 
