@@ -12,16 +12,17 @@ mod common;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use common::{KEY, engine, face, technique, vector_request};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use vaultgate_core::access::{AccessController, Capture};
+use vaultgate_core::access::{AccessController, Capture, load_lockouts};
 use vaultgate_core::config::{Level, PolicyConfig, ThresholdsConfig};
-use vaultgate_core::engine::PolicyEngine;
+use vaultgate_core::engine::{PolicyEngine, Reason};
 use vaultgate_core::issuing::{ChallengeOrder, draw, prompt};
 use vaultgate_core::lockout::{LockoutEntry, LockoutKey, Lockouts, Micros, from_iso, to_iso};
-use vaultgate_core::store::{prepare, verify_audit};
+use vaultgate_core::store::{connect, prepare, verify_audit};
 use vaultgate_proto::v1::{
     AuthRequest, DecisionReason, HeadTurn, LivenessChallenge, VisionEvidence,
 };
@@ -77,7 +78,8 @@ fn a_challenge_is_issued_in_the_same_cases_as_in_python() {
             ..AuthRequest::default()
         };
         let engine = &engines[case["policy"].as_str().unwrap()];
-        let order = engine.challenge_due(&request, &lockouts(&case["locked"]), now);
+        let due = engine.challenge_due(&request, &lockouts(&case["locked"]), now);
+        let order = due.unwrap().map(|(order, _)| order);
         let found = order.as_ref().map_or(
             Value::Null,
             |order| json!({"turns": order.turns, "max_duration_ms": order.max_duration_ms}),
@@ -87,6 +89,102 @@ fn a_challenge_is_issued_in_the_same_cases_as_in_python() {
         issued += usize::from(!found.is_null());
     }
     assert!(issued >= 5, "only {issued} cases issue a challenge");
+}
+
+#[test]
+fn challenges_left_unanswered_are_limited_as_in_python() {
+    let document: Value = serde_json::from_str(CASES).unwrap();
+    let policy = serde_json::from_value(document["policies"]["calibrated"].clone()).unwrap();
+    let thresholds = serde_json::from_value(document["thresholds"].clone()).unwrap();
+    let engine = PolicyEngine::new(policy, thresholds).unwrap();
+    let start = from_iso(document["now"].as_str().unwrap()).unwrap();
+    let after = |seconds: &Value| seconds.as_i64().map(|s| start + s * SECOND);
+    let sequences = document["sequences"].as_array().unwrap();
+    assert!(sequences.len() >= 7);
+    for sequence in sequences {
+        let mut state = Lockouts::default();
+        for step in sequence["steps"].as_array().unwrap() {
+            let now = after(&step["at"]).unwrap();
+            let mut request = AuthRequest {
+                station_id: text(&step["station"]),
+                requested_level: i32::try_from(step["level"].as_i64().unwrap()).unwrap(),
+                claimed_user_id: step["claim"].as_str().map(str::to_owned),
+                ..AuthRequest::default()
+            };
+            if step["do"] == "end" {
+                request.issued_challenge = Some(LivenessChallenge {
+                    turns: vec![1, 2],
+                    max_duration_ms: 6000,
+                });
+                request.challenge_issued_at = after(&step["asked_at"]).map(stamp);
+                let reason = reason_of(&step["reason"]);
+                state = engine.refuse(&request, &state, reason, "", now).1;
+            } else {
+                let (issued, refused) = match engine.challenge_due(&request, &state, now) {
+                    Ok(Some((order, next))) => {
+                        assert_eq!(order.issued_at, now);
+                        state = next;
+                        (true, None)
+                    }
+                    Ok(None) => (false, None),
+                    Err(too_many) => (false, Some(too_many)),
+                };
+                assert_eq!(json!(issued), step["issued"], "{step}");
+                assert_eq!(json!(refused), step["refused"], "{step}");
+            }
+            let key = LockoutKey {
+                station_id: request.station_id,
+                user_id: request.claimed_user_id.unwrap_or_else(|| "*".into()),
+            };
+            let entry = state.entries.get(&key).cloned().unwrap_or_default();
+            let unanswered: Vec<Micros> = step["unanswered"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|at| after(at).unwrap())
+                .collect();
+            assert_eq!(entry.unanswered, unanswered, "{step}");
+            assert_eq!(json!(entry.failures.len()), step["failures"], "{step}");
+            assert_eq!(entry.locked_until, after(&step["locked_until"]), "{step}");
+            // Nothing left to remember, nothing kept.
+            let kept = state
+                .entries
+                .values()
+                .all(|e| *e != LockoutEntry::default());
+            assert!(kept, "{step}");
+        }
+    }
+}
+
+#[test]
+fn a_lowered_limit_waits_until_enough_challenges_expire() {
+    let document: Value = serde_json::from_str(CASES).unwrap();
+    let policy: PolicyConfig =
+        serde_json::from_value(document["policies"]["calibrated"].clone()).unwrap();
+    assert_eq!(policy.lockout.max_unanswered_challenges, 2);
+    let key = LockoutKey {
+        station_id: "door-1".into(),
+        user_id: "minister".into(),
+    };
+    let state = [0, 10, 20].iter().fold(Lockouts::default(), |state, at| {
+        state.record_challenge(&key, NOW + at * SECOND, &policy.lockout)
+    });
+    let resumes = state.issuing_resumes(&key, NOW + 30 * SECOND, &policy.lockout);
+    assert_eq!(resumes, Some(NOW + 310 * SECOND));
+}
+
+fn reason_of(value: &Value) -> Reason {
+    let all = [
+        Reason::NoFace,
+        Reason::LivenessFailed,
+        Reason::NoMatch,
+        Reason::StaleEvidence,
+        Reason::VisionUnavailable,
+        Reason::InternalError,
+        Reason::UnsupportedModel,
+    ];
+    let known = |reason: &Reason| json!(*reason as i32) == *value;
+    all.into_iter().find(known).unwrap()
 }
 
 #[test]
@@ -328,19 +426,93 @@ fn an_answer_filmed_before_the_challenge_was_issued_is_refused() {
 #[test]
 fn an_unavailable_service_does_not_count_but_leaves_the_challenge_in_the_audit() {
     let (door, mut access) = (Door::new(), controller());
-    for _ in 0..4 {
-        let gone = |_: &str, _: Option<&LivenessChallenge>| Capture::Unavailable("timeout".into());
-        let decision = access.attempt(attempt_at(Level::Minister), gone, || door.now.get());
-        assert_eq!(decision.reason(), DecisionReason::VisionUnavailable);
-    }
-    let issued = kinds(&access).iter().filter(|k| *k == "challenge").count();
-    assert_eq!(issued, 4);
+    let gone = |_: &str, _: Option<&LivenessChallenge>| Capture::Unavailable("timeout".into());
+    let decision = access.attempt(attempt_at(Level::Minister), gone, || door.now.get());
+    assert_eq!(decision.reason(), DecisionReason::VisionUnavailable);
+    assert_eq!(kinds(&access), ["enrolment", "challenge", "decision"]);
+    assert_eq!(unanswered(access.db()), 1);
+    // The next attempt is asked again, and a grant clears what is recorded.
     let decision = access.attempt(
         attempt_at(Level::Minister),
         |_, asked| evidence(door.film(&asked.unwrap().turns, asked)),
         || door.now.get(),
     );
     assert!(decision.granted);
+    assert!(load_lockouts(access.db()).unwrap().entries.is_empty());
+}
+
+/// Challenges without an answer, of every key together.
+fn unanswered(db: &Connection) -> usize {
+    let entries = load_lockouts(db).unwrap().entries;
+    entries.values().map(|entry| entry.unanswered.len()).sum()
+}
+
+#[test]
+fn challenges_given_up_are_limited_until_they_expire() {
+    type End = fn() -> Capture;
+    let ends: [End; 2] = [
+        || Capture::Unavailable("timeout".into()),
+        || Capture::Failed("no camera".into()),
+    ];
+    for end in ends {
+        let (door, mut access) = (Door::new(), controller());
+        for _ in 0..2 {
+            let _ = access.attempt(attempt_at(Level::Minister), |_, _| end(), || door.now.get());
+        }
+        let decision = access.attempt(
+            attempt_at(Level::Minister),
+            |_, _| panic!("neither asked nor filmed"),
+            || door.now.get(),
+        );
+        assert_eq!(decision.reason(), DecisionReason::LockedOut);
+        let until = to_iso(NOW + 300 * SECOND);
+        assert_eq!(
+            events(&access).last().unwrap()["detail"],
+            format!("2 challenges unanswered by minister at door-1; the next one at {until}")
+        );
+        door.now.set(NOW + 300 * SECOND);
+        let decision = access.attempt(
+            attempt_at(Level::Minister),
+            |_, asked| evidence(door.film(&asked.unwrap().turns, asked)),
+            || door.now.get(),
+        );
+        assert!(decision.granted);
+    }
+}
+
+/// Each attempt has a connection of its own and starts while the one before is asked.
+#[test]
+fn attempts_at_the_same_time_share_the_limit() {
+    let path = std::env::temp_dir().join(format!("vaultgate-crowd-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut first = AccessController::new(connect(&path).unwrap(), engine(), KEY);
+    let faces = [face("minister")];
+    first
+        .enrol("minister", Level::Minister, &technique(), &faces, NOW)
+        .unwrap();
+    let (door, reasons) = (Door::new(), RefCell::new(Vec::new()));
+    crowd(&path, &door, &reasons);
+    let (granted, locked) = (DecisionReason::Granted, DecisionReason::LockedOut);
+    assert_eq!(*reasons.borrow(), [locked, granted, granted]);
+    assert_eq!(
+        kinds(&first).iter().filter(|k| *k == "challenge").count(),
+        2
+    );
+    drop(first);
+    std::fs::remove_file(&path).unwrap();
+}
+
+fn crowd(path: &Path, door: &Door, reasons: &RefCell<Vec<DecisionReason>>) {
+    let mut access = AccessController::new(connect(path).unwrap(), engine(), KEY);
+    let decision = access.attempt(
+        attempt_at(Level::Minister),
+        |_, asked| {
+            crowd(path, door, reasons);
+            evidence(door.film(&asked.unwrap().turns, asked))
+        },
+        || door.now.get(),
+    );
+    reasons.borrow_mut().push(decision.reason());
 }
 
 #[test]

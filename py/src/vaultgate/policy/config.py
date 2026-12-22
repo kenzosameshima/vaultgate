@@ -166,6 +166,9 @@ class LockoutPolicy(StrictModel):
     max_lockout_s: float = Field(gt=0)
     # Limit for unclaimed 1:N attempts, counted per station.
     anonymous_max_failures: int = Field(ge=1, le=100)
+    # Liveness challenges that may go unanswered within the window, per (station, user) and
+    # for unclaimed attempts alike. Not 1: a broken capture is not an attack.
+    max_unanswered_challenges: int = Field(ge=2, le=20)
 
     @model_validator(mode="after")
     def _check_range(self) -> Self:

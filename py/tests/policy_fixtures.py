@@ -119,6 +119,7 @@ POLICY = PolicyConfig.model_validate(
             "backoff_factor": 2,
             "max_lockout_s": 3600,
             "anonymous_max_failures": 5,
+            "max_unanswered_challenges": 2,
         },
     }
 )

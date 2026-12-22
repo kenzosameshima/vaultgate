@@ -5,7 +5,7 @@
 # `version` on every change; decisions record it together with a hash of this file's
 # content and of config/thresholds.yaml.
 schema_version: 1
-version: "2026.12.3"
+version: "2026.12.4"
 
 evidence:
   max_age_s: 5
@@ -85,3 +85,7 @@ lockout:
   backoff_factor: 2
   max_lockout_s: 3600
   anonymous_max_failures: 10
+  # Liveness challenges issued and never answered within the window (the capture failed,
+  # timed out or was given up): at this many, no other is issued until the oldest is out
+  # of the window. No backoff. None is issued while the check is uncalibrated.
+  max_unanswered_challenges: 3    # unmeasured

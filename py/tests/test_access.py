@@ -1,8 +1,10 @@
 """Access control: every attempt ends in an audited decision; no audit record, no access."""
 
+import contextlib
 import json
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +23,7 @@ from policy_fixtures import (
     engine,
     evidence,
 )
-from vaultgate.access import AccessController, Acquire, capture_templates
+from vaultgate.access import AccessController, Acquire, capture_templates, load_lockouts
 from vaultgate.audit import AuditLog
 from vaultgate.database import connect
 from vaultgate.errors import AcquisitionError
@@ -30,6 +32,7 @@ from vaultgate.pipeline.pipeline import FacePipeline
 from vaultgate.pipeline.preprocessing import ALIGNMENT_TEMPLATE_112
 from vaultgate.pipeline.types import BoundingBox, Detection, Embedding, FaceCrop, Frame, Landmarks
 from vaultgate.policy.config import Level
+from vaultgate.policy.lockout import ANONYMOUS
 from vaultgate.v1 import auth_pb2, evidence_pb2
 from vaultgate.vault import TemplateVault
 from vaultgate.vision_service import StaleEvidenceError, VisionCallError
@@ -329,20 +332,83 @@ def test_an_unavailable_service_does_not_count_but_leaves_the_challenge_in_the_a
     bruno: Bruno, db_path: Path
 ) -> None:
     door = Door()
-    gone = failing(VisionCallError("Acquire failed with DEADLINE_EXCEEDED", None))
-    for _ in range(4):
-        decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", gone)
-        assert decision.reason == auth_pb2.DECISION_REASON_VISION_UNAVAILABLE
-    assert [e["kind"] for e in audit_events(db_path)].count("challenge") == 4
+    decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", GONE)
+    assert decision.reason == auth_pb2.DECISION_REASON_VISION_UNAVAILABLE
+    assert [e["kind"] for e in audit_events(db_path)] == ["enrolment", "challenge", "decision"]
+    assert unanswered(db_path) == {"bruno": 1}
+    # The next attempt is asked again, and a grant clears what is recorded.
+    assert bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door).granted
+    assert unanswered(db_path) == {}
+
+
+GONE = failing(VisionCallError("Acquire failed with DEADLINE_EXCEEDED", None))
+
+
+def unanswered(db_path: Path) -> dict[str, int]:
+    """Challenges without an answer per user at the door, as committed to the database."""
+    with closing(connect(db_path)) as db:
+        entries = load_lockouts(db).entries
+    return {key.user_id: len(entry.unanswered) for key, entry in entries.items()}
+
+
+@pytest.mark.parametrize("end", [GONE, failing(KeyboardInterrupt()), failing(OSError())])
+def test_challenges_given_up_are_limited_until_they_expire(
+    bruno: Bruno, db_path: Path, end: Acquire
+) -> None:
+    door = Door()
+    for count in (1, 2):  # the limit of the toy policy
+
+        def leave(
+            station: str,
+            challenge: evidence_pb2.LivenessChallenge | None,
+            count: int = count,
+        ) -> evidence_pb2.VisionEvidence:
+            # Counted before the person is told anything.
+            assert unanswered(db_path) == {"bruno": count}
+            return end(station, challenge)
+
+        with contextlib.suppress(KeyboardInterrupt):
+            bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", leave)
+
+    decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door)
+    assert decision.reason == auth_pb2.DECISION_REASON_LOCKED_OUT
+    assert door.asked == []  # neither asked nor filmed
+    refusal = audit_events(db_path)[-1]
+    assert (refusal["kind"], refusal["reason"]) == ("decision", "LOCKED_OUT")
+    until = (NOW + timedelta(seconds=300)).isoformat()
+    assert refusal["detail"] == (
+        f"2 challenges unanswered by bruno at door-1; the next one at {until}"
+    )
+    door.now = NOW + timedelta(seconds=300)
     assert bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", door).granted
 
 
-def test_an_attempt_given_up_after_the_prompt_leaves_the_challenge_in_the_audit(
-    bruno: Bruno, db_path: Path
-) -> None:
-    with pytest.raises(KeyboardInterrupt):
-        bruno(Door()).attempt("door-1", Level.DIRECTOR, "bruno", failing(KeyboardInterrupt()))
-    assert [event["kind"] for event in audit_events(db_path)] == ["enrolment", "challenge"]
+def test_attempts_at_the_same_time_share_the_limit(bruno: Bruno, db_path: Path) -> None:
+    """Each starts after the one before was asked and before it answers."""
+    door = Door()
+    reasons: list[int] = []
+
+    def attempt() -> None:
+        decision = bruno(door).attempt("door-1", Level.DIRECTOR, "bruno", crowded)
+        reasons.append(decision.reason)
+
+    def crowded(
+        station: str, challenge: evidence_pb2.LivenessChallenge | None
+    ) -> evidence_pb2.VisionEvidence:
+        attempt()
+        return door(station, challenge)
+
+    attempt()
+    granted, locked = auth_pb2.DECISION_REASON_GRANTED, auth_pb2.DECISION_REASON_LOCKED_OUT
+    assert reasons == [locked, granted, granted]
+    assert [e["kind"] for e in audit_events(db_path)].count("challenge") == 2
+
+
+def test_a_grant_without_a_claim_clears_only_its_own_challenge(bruno: Bruno, db_path: Path) -> None:
+    door = Door()
+    bruno(door).attempt("door-1", Level.DIRECTOR, None, GONE)
+    assert bruno(door).attempt("door-1", Level.DIRECTOR, None, door).granted
+    assert unanswered(db_path) == {ANONYMOUS: 1}
 
 
 def test_a_challenge_that_cannot_be_audited_is_not_shown(bruno: Bruno, db_path: Path) -> None:
@@ -355,6 +421,7 @@ def test_a_challenge_that_cannot_be_audited_is_not_shown(bruno: Bruno, db_path: 
     decision = access.attempt("door-1", Level.DIRECTOR, "bruno", door)
     assert decision.reason == auth_pb2.DECISION_REASON_INTERNAL_ERROR
     assert door.asked == []
+    assert load_lockouts(access.db).entries == {}
 
 
 # --- capturing enrolment templates ------------------------------------------------------

@@ -263,6 +263,7 @@ pub struct LockoutPolicy {
     pub backoff_factor: f64,
     pub max_lockout_s: f64,
     pub anonymous_max_failures: u32,
+    pub max_unanswered_challenges: u32,
 }
 
 /// `config/policy.yaml`.
@@ -299,6 +300,12 @@ impl PolicyConfig {
         }
         if self.lockout.base_lockout_s > self.lockout.max_lockout_s {
             return Err(invalid("base_lockout_s must not exceed max_lockout_s"));
+        }
+        // Not 1: a broken capture is not an attack.
+        if !(2..=20).contains(&self.lockout.max_unanswered_challenges) {
+            return Err(invalid(
+                "lockout: max_unanswered_challenges must be in 2..=20",
+            ));
         }
         self.liveness.validate()?;
         for pair in Level::ALL.windows(2) {
@@ -560,7 +567,8 @@ mod tests {
                        "director": level(director_point, director_liveness),
                        "minister": level("high", "required")},
             "lockout": {"max_failures": 3, "window_s": 300, "base_lockout_s": 30,
-                        "backoff_factor": 2, "max_lockout_s": 3600, "anonymous_max_failures": 5}
+                        "backoff_factor": 2, "max_lockout_s": 3600, "anonymous_max_failures": 5,
+                        "max_unanswered_challenges": 2}
         })
     }
 

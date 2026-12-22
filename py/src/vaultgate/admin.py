@@ -56,9 +56,10 @@ def unlock(db: sqlite3.Connection, station_id: str, user_id: str | None, *, now:
     """Forget the failures of one claimed user, or of unclaimed attempts, at one station.
 
     ``user_id=None`` names the station's anonymous key. Like a successful attempt,
-    this clears the recorded failures and the backoff too. The user need not be
-    enrolled: failed claims of an unknown id are counted as well. Returns the
-    audit sequence number, whose record holds the state that was cleared.
+    this clears the recorded failures, the unanswered challenges and the backoff
+    too. The user need not be enrolled: failed claims of an unknown id are counted
+    as well. Returns the audit sequence number, whose record holds the state that
+    was cleared.
     """
     key = LockoutKey(station_id, ANONYMOUS if user_id is None else user_id)
     with transaction(db):
@@ -77,6 +78,7 @@ def unlock(db: sqlite3.Connection, station_id: str, user_id: str | None, *, now:
                 "claimed_user_id": user_id,
                 "failures": len(entry.failures),
                 "strikes": entry.strikes,
+                "unanswered": len(entry.unanswered),
                 "locked_until": entry.locked_until and entry.locked_until.isoformat(),
                 "at": now.isoformat(),
             }

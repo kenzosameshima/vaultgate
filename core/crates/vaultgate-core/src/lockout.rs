@@ -1,6 +1,12 @@
 //! Lockout after repeated failures, keyed by (station, user), with exponential
 //! backoff; mirrors `policy/lockout.py`.
 //!
+//! The same key limits the liveness challenges that go unanswered: each is recorded when
+//! it is issued and forgotten when its attempt is decided, and too many inside the window
+//! end the issuing of others until the oldest leaves it. There is no backoff: whoever
+//! stays just under a limit never meets one, so it would only prolong the harm to the
+//! person at the door.
+//!
 //! The state is a value: every operation returns a new `Lockouts`, so the
 //! engine stays a pure function. Times are microseconds since the Unix epoch,
 //! the resolution of the Python reference.
@@ -43,6 +49,8 @@ pub struct LockoutEntry {
     pub strikes: u32,
     /// End of the active lockout.
     pub locked_until: Option<Micros>,
+    /// Issue times of the liveness challenges with no decision on an answer to them.
+    pub unanswered: Vec<Micros>,
 }
 
 /// The whole lockout state.
@@ -85,8 +93,8 @@ impl Lockouts {
         let next = if failures.len() < limit as usize {
             LockoutEntry {
                 failures,
-                strikes: entry.strikes,
                 locked_until: None,
+                ..entry
             }
         } else {
             let backoff = policy.backoff_factor.powf(f64::from(entry.strikes));
@@ -95,11 +103,65 @@ impl Lockouts {
                 failures: Vec::new(),
                 strikes: entry.strikes + 1,
                 locked_until: Some(now + seconds(duration)),
+                ..entry
             }
         };
         let mut entries = self.entries.clone();
         entries.insert(key.clone(), next);
         Lockouts { entries }
+    }
+
+    /// When `key` may be issued a challenge again, or `None` if it may be now.
+    #[must_use]
+    pub fn issuing_resumes(
+        &self,
+        key: &LockoutKey,
+        now: Micros,
+        policy: &LockoutPolicy,
+    ) -> Option<Micros> {
+        let pending = self.unanswered(key, now, policy);
+        let excess = pending
+            .len()
+            .checked_sub(policy.max_unanswered_challenges as usize)?;
+        Some(pending[excess] + seconds(policy.window_s))
+    }
+
+    /// The state after a challenge was issued to `key`: it counts as unanswered from now on.
+    #[must_use]
+    pub fn record_challenge(&self, key: &LockoutKey, now: Micros, policy: &LockoutPolicy) -> Self {
+        let mut unanswered = self.unanswered(key, now, policy);
+        unanswered.push(now);
+        let mut entries = self.entries.clone();
+        entries.entry(key.clone()).or_default().unanswered = unanswered;
+        Lockouts { entries }
+    }
+
+    /// The state after the attempt with the challenge issued at `issued_at` was decided.
+    #[must_use]
+    pub fn answer_challenge(&self, key: &LockoutKey, issued_at: Micros) -> Self {
+        let mut entries = self.entries.clone();
+        if let Some(entry) = entries.get_mut(key)
+            && let Some(at) = entry.unanswered.iter().position(|&t| t == issued_at)
+        {
+            entry.unanswered.remove(at);
+            if *entry == LockoutEntry::default() {
+                entries.remove(key);
+            }
+        }
+        Lockouts { entries }
+    }
+
+    /// Issue times inside the window, oldest first.
+    fn unanswered(&self, key: &LockoutKey, now: Micros, policy: &LockoutPolicy) -> Vec<Micros> {
+        let window = seconds(policy.window_s);
+        let times = self.entries.get(key).map_or(&[][..], |e| &e.unanswered);
+        let mut recent: Vec<Micros> = times
+            .iter()
+            .copied()
+            .filter(|&t| now - t < window)
+            .collect();
+        recent.sort_unstable();
+        recent
     }
 
     /// The state after a success of `key`: its entry is cleared.

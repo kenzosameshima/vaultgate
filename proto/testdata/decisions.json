@@ -56,7 +56,8 @@
    "base_lockout_s": 30.0,
    "backoff_factor": 2.0,
    "max_lockout_s": 3600.0,
-   "anonymous_max_failures": 5
+   "anonymous_max_failures": 5,
+   "max_unanswered_challenges": 2
   }
  },
  "thresholds": {
@@ -4738,7 +4739,8 @@
      "base_lockout_s": 30.0,
      "backoff_factor": 2.0,
      "max_lockout_s": 3600.0,
-     "anonymous_max_failures": 5
+     "anonymous_max_failures": 5,
+     "max_unanswered_challenges": 2
     }
    },
    "steps": [
@@ -4836,7 +4838,8 @@
      "base_lockout_s": 30.0,
      "backoff_factor": 2.0,
      "max_lockout_s": 3600.0,
-     "anonymous_max_failures": 5
+     "anonymous_max_failures": 5,
+     "max_unanswered_challenges": 2
     }
    },
    "steps": [
@@ -4934,7 +4937,8 @@
      "base_lockout_s": 30.0,
      "backoff_factor": 2.0,
      "max_lockout_s": 3600.0,
-     "anonymous_max_failures": 5
+     "anonymous_max_failures": 5,
+     "max_unanswered_challenges": 2
     }
    },
    "steps": [
@@ -5032,7 +5036,8 @@
      "base_lockout_s": 30.0,
      "backoff_factor": 2.0,
      "max_lockout_s": 3600.0,
-     "anonymous_max_failures": 5
+     "anonymous_max_failures": 5,
+     "max_unanswered_challenges": 2
     }
    },
    "steps": [
