@@ -15,7 +15,7 @@ classifiers = [
 ]
 dependencies = [
     # AES-256-GCM for templates at rest; never hand-rolled.
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     "grpcio>=1.85.1",
     "numpy>=2.5.5",
     # 4.x on purpose: OpenCV 5.0 moved the Haar cascade classifier (and its data
