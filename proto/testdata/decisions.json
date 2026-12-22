@@ -20,6 +20,7 @@
   },
   "liveness": {
    "status": "calibrated",
+   "challenge_turns": 2,
    "max_duration_ms": 6000,
    "max_frame_gap_ms": 250,
    "max_movement": 0.35,
@@ -4701,6 +4702,7 @@
     },
     "liveness": {
      "status": "uncalibrated",
+     "challenge_turns": 2,
      "max_duration_ms": 6000,
      "max_frame_gap_ms": 250,
      "max_movement": 0.35,
@@ -4798,6 +4800,7 @@
     },
     "liveness": {
      "status": "uncalibrated",
+     "challenge_turns": 2,
      "max_duration_ms": 6000,
      "max_frame_gap_ms": 250,
      "max_movement": 0.35,
@@ -4895,6 +4898,7 @@
     },
     "liveness": {
      "status": "calibrated",
+     "challenge_turns": 2,
      "max_duration_ms": 6000,
      "max_frame_gap_ms": 250,
      "max_movement": 0.35,
@@ -4992,6 +4996,7 @@
     },
     "liveness": {
      "status": "calibrated",
+     "challenge_turns": 2,
      "max_duration_ms": 6000,
      "max_frame_gap_ms": 250,
      "max_movement": 0.35,

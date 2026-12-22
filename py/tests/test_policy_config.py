@@ -1,5 +1,6 @@
 """Policy configuration: strict schema and coherence across the three levels."""
 
+import json
 import re
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from vaultgate.policy.config import (
 )
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
+CAPTURES = REPO_CONFIG.parent / "proto" / "testdata" / "liveness_capture.json"
 
 POLICY = """
 schema_version: 1
@@ -33,6 +35,7 @@ quality:
   require_pose: true
 liveness:
   status: calibrated
+  challenge_turns: 2
   max_duration_ms: 6000
   max_frame_gap_ms: 250
   max_movement: 0.35
@@ -183,7 +186,10 @@ def test_liveness_may_not_be_relaxed_at_a_higher_level(
         ("max_age_s: 5", "max_age_s: 0", "max_age_s"),
         ("status: calibrated", "status: provisional", "status"),
         ("status: calibrated", "status: calibrated\n  min_score: 0.8", "min_score"),
+        ("challenge_turns: 2", "challenge_turns: 0", "challenge_turns"),
+        ("challenge_turns: 2", "challenge_turns: 6", "challenge_turns"),
         ("max_duration_ms: 6000", "max_duration_ms: 0", "max_duration_ms"),
+        ("max_duration_ms: 6000", "max_duration_ms: 15001", "max_duration_ms"),
         ("max_duration_ms: 6000", "max_duration_ms: 200", "max_frame_gap_ms"),
         ("max_frame_gap_ms: 250", "max_frame_gap_ms: 0", "max_frame_gap_ms"),
         ("max_movement: 0.35", "max_movement: 0", "max_movement"),
@@ -232,3 +238,24 @@ def test_the_shipped_challenge_is_uncalibrated_and_levels_two_and_three_stay_clo
     closed = LivenessRequirement.REQUIRED_WITH_SECOND_FACTOR
     assert policy.levels.director.liveness is closed
     assert policy.levels.minister.liveness is closed
+
+
+def test_a_policy_only_asks_what_the_vision_service_accepts(tmp_path: Path) -> None:
+    """The same requests both vision services are tested with, as policy limits."""
+    path = tmp_path / "policy.yaml"
+    known = {1, 2}
+    requests = [
+        r
+        for r in json.loads(CAPTURES.read_text(encoding="utf-8"))["requests"]
+        if known.issuperset(r["turns"])
+    ]
+    assert {r["accepted"] for r in requests} == {True, False}
+    for asked in requests:
+        text = POLICY.replace("challenge_turns: 2", f"challenge_turns: {len(asked['turns'])}")
+        text = text.replace("max_duration_ms: 6000", f"max_duration_ms: {asked['max_duration_ms']}")
+        path.write_text(text, encoding="utf-8")
+        if asked["accepted"]:
+            assert load_policy(path).liveness.challenge_turns == len(asked["turns"])
+        else:
+            with pytest.raises(ConfigError):
+                load_policy(path)

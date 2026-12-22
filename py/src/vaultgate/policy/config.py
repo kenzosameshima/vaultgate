@@ -17,6 +17,11 @@ from vaultgate.errors import ConfigError
 from vaultgate.pipeline.classification import Direction
 from vaultgate.pipeline.thresholds import CalibrationStatus, ThresholdsConfig
 
+# What the vision service accepts in one challenge; a policy that asks for more would be
+# refused at every attempt.
+MAX_CHALLENGE_TURNS = 5
+MAX_CHALLENGE_MS = 15_000
+
 
 class Level(IntEnum):
     """Vault clearance levels; values match ``vaultgate.v1.AccessLevel``."""
@@ -117,8 +122,11 @@ class LivenessPolicy(StrictModel):
     """
 
     status: CheckStatus
-    # Longest capture, also when the issued challenge allows more.
-    max_duration_ms: int = Field(gt=0, le=60_000)
+    # Head turns the core asks for; each is drawn, so n turns are guessed once in 2**n.
+    challenge_turns: int = Field(ge=1, le=MAX_CHALLENGE_TURNS)
+    # Time the core gives for them, and the longest capture it accepts, also when the
+    # issued challenge allows more.
+    max_duration_ms: int = Field(gt=0, le=MAX_CHALLENGE_MS)
     max_frame_gap_ms: int = Field(gt=0)
     # Largest change of the face box (centre or size) between consecutive frames,
     # as a fraction of its shorter side.

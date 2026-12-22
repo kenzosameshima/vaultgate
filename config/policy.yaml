@@ -5,7 +5,7 @@
 # `version` on every change; decisions record it together with a hash of this file's
 # content and of config/thresholds.yaml.
 schema_version: 1
-version: "2026.12.2"
+version: "2026.12.3"
 
 evidence:
   max_age_s: 5
@@ -41,7 +41,8 @@ quality:
 # on the way out and back covers 0.5. The limit is halfway between the two.
 liveness:
   status: uncalibrated
-  max_duration_ms: 10000          # unmeasured
+  challenge_turns: 3              # unmeasured; drawn at random, one guess in 8 is right
+  max_duration_ms: 10000          # unmeasured; time to do them, and the longest capture
   max_frame_gap_ms: 250           # unmeasured
   max_movement: 0.35              # unmeasured; of the face box, between frames
   min_landmark_span_px: 20        # unmeasured

@@ -300,7 +300,7 @@ def _method() -> list[str]:
         f"  camera; landmark noise of {100 * s.noise:g}% of the eye distance plus",
         f"  {s.pixel_noise:g} px; the head comes back to within {s.return_sd_deg:g} degrees and",
         f"  starts within {START_SD_DEG:g} degrees of frontal (standard deviations). The number of",
-        "  turns is an assumption: the core does not issue challenges yet.",
+        "  turns is `challenge_turns` in the policy, unmeasured like the limits.",
         "- **Camera.** An ideal 640x480 pinhole with a field of view of 60 degrees: no lens",
         "  distortion, blur or exposure. The time between frames varies by "
         f"{100 * s.jitter:g}% (standard",
