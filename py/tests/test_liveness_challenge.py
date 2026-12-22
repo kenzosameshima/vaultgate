@@ -252,6 +252,8 @@ CASES = [
          "the liveness check is not calibrated", UNCALIBRATED),
     Case("liveness-uncalibrated-at-level-1", Capture().request(Level.GENERAL),
          Reason.LIVENESS_FAILED, "the liveness check is not calibrated", UNCALIBRATED),
+    Case("liveness-director-with-a-perfect-trace", bruno(), Reason.LIVENESS_FAILED,
+         "the level needs a second factor", SECOND_FACTOR),
     Case("liveness-minister-with-a-perfect-trace",
          Capture(face=MINISTER_FACE).request(Level.MINISTER, claim="minister"),
          Reason.LIVENESS_FAILED, "the level needs a second factor", SECOND_FACTOR),
