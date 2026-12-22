@@ -35,6 +35,19 @@ _LIVENESS_TO_PROTO = {
 
 
 @dataclass(frozen=True)
+class DetectedFrame:
+    """A frame after phases 2 (photometric) and 3: what a face can still be measured on."""
+
+    frame: Frame
+    prepared: Image
+    detections: tuple[Detection, ...]
+
+    @property
+    def face(self) -> Detection | None:
+        return self.detections[0] if len(self.detections) == 1 else None
+
+
+@dataclass(frozen=True)
 class FaceAnalysis:
     """Everything the pipeline measured on one frame."""
 
@@ -80,6 +93,10 @@ class FacePipeline:
         return self._detector.detector_id
 
     @property
+    def reports_landmarks(self) -> bool:
+        return self._detector.reports_landmarks
+
+    @property
     def model_id(self) -> str:
         return self._embedder.model_id
 
@@ -92,19 +109,31 @@ class FacePipeline:
         return self._embedder
 
     def analyze(self, frame: Frame) -> FaceAnalysis:
-        prepared = self._frame_steps.apply(frame.image)  # phase 2 (photometric)
-        detections = tuple(self._detector.detect(prepared))  # phase 3
-        embedding = quality = None
+        return self.measure(self.detect(frame))
+
+    def detect(self, frame: Frame) -> DetectedFrame:
+        """Phases 2 (photometric) and 3 only."""
+        prepared = self._frame_steps.apply(frame.image)
+        return DetectedFrame(frame, prepared, tuple(self._detector.detect(prepared)))
+
+    def embed(self, detected: DetectedFrame) -> Embedding | None:
+        """The embedding of the frame's face; ``None`` unless there is exactly one."""
+        face = detected.face
+        return None if face is None else self._embed(detected.prepared, face)
+
+    def measure(self, detected: DetectedFrame) -> FaceAnalysis:
+        """The remaining phases, on a frame whose faces were already found."""
+        frame, face = detected.frame, detected.face
+        embedding = self.embed(detected)
+        quality = None
         liveness = LivenessResult(LivenessMethod.NONE, 0.0)
-        if len(detections) == 1:
-            face = detections[0]
-            embedding = self._embed(prepared, face)
+        if face is not None:
             quality = measure_quality(frame.image, face)
             liveness = self._liveness.check(frame, face)
         return FaceAnalysis(
             frame_id=frame.frame_id,
             captured_at=frame.captured_at,
-            detections=detections,
+            detections=detected.detections,
             embedding=embedding,
             quality=quality,
             liveness=liveness,

@@ -1,8 +1,9 @@
 """Evidence sources: what the VisionService runs to turn a capture into evidence."""
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from vaultgate.v1 import evidence_pb2
 
@@ -28,6 +29,23 @@ class EvidenceSource(Protocol):
     def describe(self) -> SourceInfo: ...
 
     def acquire(self, station_id: str) -> evidence_pb2.VisionEvidence: ...
+
+
+@runtime_checkable
+class ChallengeSource(EvidenceSource, Protocol):
+    """An evidence source that can also record the answer to a liveness challenge.
+
+    ``record`` returns the evidence of the last frame with ``liveness_trace`` set. It
+    polls ``stopped`` and raises ``CaptureStoppedError`` once it is true. It measures
+    and never says whether the challenge was met.
+    """
+
+    def record(
+        self,
+        station_id: str,
+        challenge: evidence_pb2.LivenessChallenge,
+        stopped: Callable[[], bool],
+    ) -> evidence_pb2.VisionEvidence: ...
 
 
 SYNTHETIC = "synthetic"

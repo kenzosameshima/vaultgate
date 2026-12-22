@@ -31,6 +31,7 @@ class CentralFace:
     """Finds one frontal face in the middle of any image that is not black."""
 
     detector_id = "fake_detector"
+    reports_landmarks = True
 
     def detect(self, image: np.ndarray) -> list[Detection]:
         if image.max() == 0:

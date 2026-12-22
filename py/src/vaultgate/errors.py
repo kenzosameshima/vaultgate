@@ -25,6 +25,14 @@ class ModelUnavailableError(EvidenceUnavailableError):
     """A model file is missing, unreadable or fails its integrity check."""
 
 
+class LandmarksUnavailableError(EvidenceUnavailableError):
+    """The configured detector reports no landmarks, which a liveness challenge needs."""
+
+
+class CaptureStoppedError(VaultGateError):
+    """The caller cancelled the capture or its deadline passed; there is no evidence."""
+
+
 class ScoreMismatchError(VaultGateError):
     """Scores, thresholds or embeddings of different metrics or models were compared."""
 

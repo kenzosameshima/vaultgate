@@ -32,6 +32,7 @@ def frontal(box: BoundingBox) -> Landmarks:
 
 class FakeDetector:
     detector_id = DETECTOR
+    reports_landmarks = True
 
     def __init__(self, faces: int) -> None:
         self.faces = faces
