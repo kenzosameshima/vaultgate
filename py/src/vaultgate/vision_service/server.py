@@ -9,16 +9,20 @@ from typing import Self
 import grpc
 
 import vaultgate
-from vaultgate.errors import EvidenceUnavailableError
+from vaultgate.errors import CaptureStoppedError, EvidenceUnavailableError
 from vaultgate.identifiers import STATION_ID_RE
 from vaultgate.v1 import evidence_pb2, vision_service_pb2, vision_service_pb2_grpc
 from vaultgate.vision_service.addressing import endpoint, require_loopback
 from vaultgate.vision_service.errors import ServiceStartError
-from vaultgate.vision_service.source import EvidenceSource
+from vaultgate.vision_service.source import ChallengeSource, EvidenceSource
 
 CONTRACT_VERSION = evidence_pb2.DESCRIPTOR.package
 MIN_NONCE_BYTES = 16
 MAX_NONCE_BYTES = 64
+# A challenge holds the camera, so the service bounds it whatever the caller asks.
+MAX_CHALLENGE_TURNS = 5
+MAX_CHALLENGE_MS = 15_000
+HEAD_TURNS = frozenset({evidence_pb2.HEAD_TURN_LEFT, evidence_pb2.HEAD_TURN_RIGHT})
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +33,18 @@ def _request_problem(request: vision_service_pb2.AcquireRequest) -> str | None:
         return f"challenge_nonce must be {MIN_NONCE_BYTES} to {MAX_NONCE_BYTES} bytes"
     if STATION_ID_RE.fullmatch(request.station_id) is None:
         return "station_id must be 1-64 characters of letters, digits, '.', '_' or '-'"
+    if request.HasField("liveness_challenge"):
+        return _challenge_problem(request.liveness_challenge)
+    return None
+
+
+def _challenge_problem(challenge: evidence_pb2.LivenessChallenge) -> str | None:
+    if not 1 <= len(challenge.turns) <= MAX_CHALLENGE_TURNS:
+        return f"liveness_challenge must have 1 to {MAX_CHALLENGE_TURNS} turns"
+    if not HEAD_TURNS.issuperset(challenge.turns):
+        return "liveness_challenge has an unspecified or unknown turn"
+    if not 1 <= challenge.max_duration_ms <= MAX_CHALLENGE_MS:
+        return f"liveness_challenge.max_duration_ms must be 1 to {MAX_CHALLENGE_MS}"
     return None
 
 
@@ -45,7 +61,11 @@ class VisionServicer(vision_service_pb2_grpc.VisionServiceServicer):
         if problem is not None:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, problem)
         try:
-            evidence = self._source.acquire(request.station_id)
+            evidence = self._capture(request, context)
+        except CaptureStoppedError as exc:
+            # The caller has already been told; the status only matters if it has not.
+            log.info("capture stopped: %s", exc, extra={"station_id": request.station_id})
+            context.abort(grpc.StatusCode.CANCELLED, "the capture was stopped")
         except EvidenceUnavailableError as exc:
             log.warning("evidence unavailable: %s", exc, extra={"station_id": request.station_id})
             context.abort(grpc.StatusCode.UNAVAILABLE, str(exc))
@@ -60,6 +80,19 @@ class VisionServicer(vision_service_pb2_grpc.VisionServiceServicer):
         if not evidence.HasField("captured_at"):
             evidence.captured_at.GetCurrentTime()
         return vision_service_pb2.AcquireResponse(evidence=evidence)
+
+    def _capture(
+        self, request: vision_service_pb2.AcquireRequest, context: grpc.ServicerContext
+    ) -> evidence_pb2.VisionEvidence:
+        # Without support for challenges there is no trace: liveness is not established.
+        if not request.HasField("liveness_challenge") or not isinstance(
+            self._source, ChallengeSource
+        ):
+            return self._source.acquire(request.station_id)
+        # A call stops being active when it is cancelled or its deadline passes.
+        return self._source.record(
+            request.station_id, request.liveness_challenge, lambda: not context.is_active()
+        )
 
     def GetInfo(  # noqa: N802 - name fixed by the generated gRPC base class
         self,

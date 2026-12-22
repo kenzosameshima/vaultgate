@@ -35,6 +35,9 @@ class StaticFrames:
         image = np.full((240, 320, 3), 127, dtype=np.uint8)
         return Frame(image, "frame-xyz", datetime(2026, 11, 16, 9, 30, tzinfo=UTC), "test")
 
+    def discard_buffered(self) -> None:
+        """Nothing is buffered."""
+
     def close(self) -> None:
         self.closed = True
 

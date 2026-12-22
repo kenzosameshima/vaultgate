@@ -26,6 +26,9 @@ class Detector(Protocol):
     @property
     def detector_id(self) -> str: ...
 
+    @property
+    def reports_landmarks(self) -> bool: ...
+
     def detect(self, image: Image) -> list[Detection]: ...
 
 
@@ -33,6 +36,7 @@ class HaarDetector:
     """Viola-Jones cascade shipped with OpenCV. No landmarks; score is the stage weight."""
 
     detector_id = "haar_frontalface_default"
+    reports_landmarks = False
 
     def __init__(
         self,
@@ -88,6 +92,8 @@ def parse_yunet_rows(rows: npt.ArrayLike | None) -> list[Detection]:
 
 class YuNetDetector:
     """YuNet (OpenCV Zoo) through OpenCV's DNN module."""
+
+    reports_landmarks = True
 
     def __init__(
         self,

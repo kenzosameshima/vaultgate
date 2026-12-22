@@ -208,6 +208,7 @@ class ScriptedDetector:
     """Returns the next scripted detection list on each call."""
 
     detector_id = TOY[1]
+    reports_landmarks = True
 
     def __init__(self, script: list[list[Detection]]) -> None:
         self._script = iter(script)
@@ -238,6 +239,9 @@ class Frames:
         if image is None:
             raise AcquisitionError("no more images in the test directory")
         return Frame(image, "f", datetime(2026, 11, 16, tzinfo=UTC), "test")
+
+    def discard_buffered(self) -> None:
+        """Nothing is buffered."""
 
     def close(self) -> None:
         """Nothing to release."""

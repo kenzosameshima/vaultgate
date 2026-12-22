@@ -1,9 +1,8 @@
 """Liveness: evidence that the face belongs to a live person, not a photo or screen.
 
-Only the interface and a stub exist so far. The stub reports method ``NONE``,
-which the access policy treats as liveness *not* established: levels that
-require liveness deny until a real checker (blink detection, active
-challenge) replaces it.
+This is the interface of single-frame checkers, of which only a stub exists: it
+reports method ``NONE``. The access policy never relies on a score reported here;
+it scores the trace of a challenge, which ``challenge.py`` records.
 """
 
 from dataclasses import dataclass

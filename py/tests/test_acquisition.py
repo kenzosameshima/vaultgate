@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 
 from vaultgate.errors import AcquisitionError
-from vaultgate.pipeline.acquisition import DirectorySource, ImageFileSource, WebcamSource
+from vaultgate.pipeline.acquisition import (
+    BUFFERED_FRAMES,
+    DirectorySource,
+    ImageFileSource,
+    WebcamSource,
+)
 
 
 def synthetic_image(seed: int = 0) -> np.ndarray:
@@ -122,3 +127,25 @@ def test_camera_that_returns_no_frame_is_an_acquisition_error() -> None:
     source = WebcamSource(0, capture_factory=lambda index, api: FakeCapture(frames=[]))
     with pytest.raises(AcquisitionError, match="no frame"):
         source.read()
+
+
+def test_discarding_the_camera_buffer_leaves_only_later_frames() -> None:
+    """With a driver that queues at most BUFFERED_FRAMES frames, the next one is new."""
+    stale = [synthetic_image(n) for n in range(BUFFERED_FRAMES)]
+    live = synthetic_image(100)
+    source = WebcamSource(0, capture_factory=lambda index, api: FakeCapture(frames=[*stale, live]))
+    source.discard_buffered()
+    assert np.array_equal(source.read().image, live)
+
+
+def test_a_camera_that_fails_while_discarding_is_an_acquisition_error() -> None:
+    source = WebcamSource(0, capture_factory=lambda index, api: FakeCapture(frames=[]))
+    with pytest.raises(AcquisitionError, match="no frame"):
+        source.discard_buffered()
+
+
+def test_discarding_does_not_consume_images_of_a_directory(tmp_path: Path) -> None:
+    save_png(tmp_path / "a.png", synthetic_image())
+    source = DirectorySource(tmp_path)
+    source.discard_buffered()
+    assert source.read().source == "file:a.png"

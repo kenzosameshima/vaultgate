@@ -28,10 +28,19 @@ CAPTURE_BACKENDS = {
 }
 
 
+# Frames a camera driver may have queued before a request (V4L2 queues 4 through OpenCV).
+# An assumption about the driver: a deeper queue would leave old frames behind.
+BUFFERED_FRAMES = 5
+
+
 class FrameSource(Protocol):
     """Produces frames; raises ``AcquisitionError`` when it cannot."""
 
     def read(self) -> Frame: ...
+
+    def discard_buffered(self) -> None:
+        """Drop frames captured before this call that ``read`` would still return."""
+        ...
 
     def close(self) -> None: ...
 
@@ -62,6 +71,9 @@ class ImageFileSource:
 
     def read(self) -> Frame:
         return new_frame(decode_image_file(self._path), f"file:{self._path.name}")
+
+    def discard_buffered(self) -> None:
+        """Files are read on demand; nothing is buffered."""
 
     def close(self) -> None:
         """Nothing to release."""
@@ -96,6 +108,9 @@ class DirectorySource:
         path = files[self._next]
         self._next += 1
         return new_frame(decode_image_file(path), f"file:{path.name}")
+
+    def discard_buffered(self) -> None:
+        """Files are read on demand; nothing is buffered."""
 
     def close(self) -> None:
         """Nothing to release."""
@@ -153,6 +168,14 @@ class WebcamSource:
         if not ok or image is None:
             raise AcquisitionError(f"camera {self._index} returned no frame")
         return new_frame(np.asarray(image, dtype=np.uint8), f"webcam:{self._index}")
+
+    def discard_buffered(self) -> None:
+        """Read past the driver's queue, assumed to hold at most ``BUFFERED_FRAMES``.
+
+        OpenCV cannot tell how old a frame is, so the queue is emptied by count.
+        """
+        for _ in range(BUFFERED_FRAMES):
+            self.read()
 
     def close(self) -> None:
         if self._capture is not None:

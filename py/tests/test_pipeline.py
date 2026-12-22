@@ -18,6 +18,7 @@ TWO_FACES = [*ONE_FACE, Detection(BoundingBox(150, 30, 60, 70), 0.95)]
 
 class FakeDetector:
     detector_id = "fake_detector"
+    reports_landmarks = True
 
     def __init__(self, detections: list[Detection], error: Exception | None = None) -> None:
         self.detections = detections

@@ -19,8 +19,8 @@ and `test` do it automatically.
   measured (embedding, face count, quality, liveness, model identifiers), and
   the liveness challenge and trace
   ([ADR 0013](../docs/adr/0013-liveness-is-a-head-turn-challenge-scored-by-the-core.md)).
-  Both policies score a trace, but no service records one and no core issues a
-  challenge yet.
+  Both policies score a trace and the Python vision service records one, but
+  the C++ service does not yet and no core issues a challenge.
 - `vaultgate/v1/auth.proto`: `AuthRequest` and `AuthDecision`, the input and
   output of the access policy, plus `AccessLevel` and `DecisionReason`.
 - `vaultgate/v1/vision_service.proto`: the `VisionService` gRPC API.
@@ -31,6 +31,11 @@ and `test` do it automatically.
   cases) that the Rust core must reproduce, including which liveness check
   failed. The captures are synthetic and use a test-only calibrated policy. A Python test fails when it is stale; regenerate with
   `VAULTGATE_UPDATE_VECTORS=1 uv run pytest py/tests/test_decision_vectors.py`.
+- `testdata/liveness_capture.json`: scripted captures (frames, times,
+  landmarks and embeddings) with the trace the Python vision service records
+  for each, and the challenges a service must refuse. It is meant for the C++
+  service too. A Python test fails when it is stale; regenerate with
+  `VAULTGATE_UPDATE_VECTORS=1 uv run pytest py/tests/test_liveness_capture.py`.
 - `testdata/vault_python.json`, `testdata/vault_rust.json`: the rows of a
   database (encrypted templates, audit chain, lockouts) written by each
   implementation with a test key; each side's tests must read the other's.
