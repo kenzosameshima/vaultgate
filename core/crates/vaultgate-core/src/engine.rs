@@ -12,11 +12,12 @@ use std::collections::BTreeMap;
 use vaultgate_proto::v1::{AuthRequest, QualityMetrics, VisionEvidence};
 
 use crate::config::{
-    CalibrationStatus, ConfigError, Level, LevelPolicy, LivenessRequirement, PolicyConfig,
-    QualityPolicy, ThresholdsConfig, check_level_coherence,
+    CalibrationStatus, CheckStatus, ConfigError, Level, LevelPolicy, LivenessRequirement,
+    PolicyConfig, QualityPolicy, ThresholdsConfig, check_level_coherence,
 };
+use crate::issuing::ChallengeOrder;
 use crate::liveness::challenge_problem;
-use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros, from_proto};
+use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros, from_proto, to_proto};
 use crate::matching::{Direction, Metric, accepts, rank, verify};
 
 /// Why access was granted or denied; values match `vaultgate.v1.DecisionReason`.
@@ -205,11 +206,7 @@ impl Decision {
             score: self.score.unwrap_or(0.0) as f32,
             threshold: self.threshold.unwrap_or(0.0) as f32,
             audit_id: audit_id.to_owned(),
-            decided_at: Some(prost_types::Timestamp {
-                seconds: self.decided_at.div_euclid(1_000_000),
-                #[allow(clippy::cast_possible_truncation, reason = "below one second")]
-                nanos: (self.decided_at.rem_euclid(1_000_000) * 1000) as i32,
-            }),
+            decided_at: Some(to_proto(self.decided_at)),
             policy_version: self.policy_version.clone(),
             request_id: self.request_id.clone(),
         }
@@ -330,6 +327,29 @@ impl PolicyEngine {
         })
     }
 
+    /// The liveness challenge to ask for before capturing, or `None` for none.
+    ///
+    /// One is due only if the level asks for the challenge alone, the check can pass at
+    /// all and no gate already refuses the attempt: nobody performs it for nothing. The
+    /// gallery is not consulted, or being asked would tell which users exist.
+    #[must_use]
+    pub fn challenge_due(
+        &self,
+        request: &AuthRequest,
+        lockouts: &Lockouts,
+        now: Micros,
+    ) -> Option<ChallengeOrder> {
+        let (level, _, _) = admitted(request, lockouts, now).ok()?;
+        let gate = &self.policy.liveness;
+        let due = self.policy.levels.for_level(level).liveness == LivenessRequirement::Required
+            && gate.status == CheckStatus::Calibrated;
+        due.then_some(ChallengeOrder {
+            turns: gate.challenge_turns,
+            max_duration_ms: gate.max_duration_ms,
+            issued_at: now,
+        })
+    }
+
     /// Decides `request` at `now`.
     #[must_use]
     pub fn decide(
@@ -395,18 +415,7 @@ impl PolicyEngine {
         lockouts: &Lockouts,
         now: Micros,
     ) -> Result<Outcome, Stop> {
-        let Some(level) = Level::from_value(request.requested_level) else {
-            return deny(Reason::InternalError, "invalid requested level");
-        };
-        if !valid_station(&request.station_id) {
-            return deny(Reason::InternalError, "invalid station id");
-        }
-        let station = request.station_id.as_str();
-        let claim = claim(request);
-        not_locked(lockouts, station, claim.unwrap_or(ANONYMOUS), now)?;
-        if level == Level::Minister && claim.is_none() {
-            return deny(Reason::ClaimRequired, "level 3 requires a claimed identity");
-        }
+        let (level, station, claim) = admitted(request, lockouts, now)?;
         let evidence = self.fresh_evidence(request, station, now)?;
         let probe = single_face_embedding(evidence)?;
         self.quality_gate(evidence)?;
@@ -566,6 +575,27 @@ impl PolicyEngine {
 }
 
 // --- stateless gates ------------------------------------------------------------------
+
+/// The gates that need no evidence: the level, the station and the claim, if any.
+fn admitted<'a>(
+    request: &'a AuthRequest,
+    lockouts: &Lockouts,
+    now: Micros,
+) -> Result<(Level, &'a str, Option<&'a str>), Stop> {
+    let Some(level) = Level::from_value(request.requested_level) else {
+        return deny(Reason::InternalError, "invalid requested level");
+    };
+    if !valid_station(&request.station_id) {
+        return deny(Reason::InternalError, "invalid station id");
+    }
+    let station = request.station_id.as_str();
+    let claim = claim(request);
+    not_locked(lockouts, station, claim.unwrap_or(ANONYMOUS), now)?;
+    if level == Level::Minister && claim.is_none() {
+        return deny(Reason::ClaimRequired, "level 3 requires a claimed identity");
+    }
+    Ok((level, station, claim))
+}
 
 fn claim(request: &AuthRequest) -> Option<&str> {
     request.claimed_user_id.as_deref().filter(|c| !c.is_empty())

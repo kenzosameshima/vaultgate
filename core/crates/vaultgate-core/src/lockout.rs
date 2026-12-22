@@ -111,6 +111,16 @@ impl Lockouts {
     }
 }
 
+/// Converts to a contract timestamp.
+#[must_use]
+pub fn to_proto(at: Micros) -> prost_types::Timestamp {
+    prost_types::Timestamp {
+        seconds: at.div_euclid(1_000_000),
+        #[allow(clippy::cast_possible_truncation, reason = "below one second")]
+        nanos: (at.rem_euclid(1_000_000) * 1000) as i32,
+    }
+}
+
 /// Converts a contract timestamp, truncated to microseconds like the reference.
 ///
 /// `None` outside the range protobuf allows (years 1 to 9999, nanoseconds below one

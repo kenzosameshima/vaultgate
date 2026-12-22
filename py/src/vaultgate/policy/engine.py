@@ -24,6 +24,7 @@ import numpy.typing as npt
 from vaultgate.canonical import canonical_json, sha256_hex
 from vaultgate.errors import ConfigError
 from vaultgate.identifiers import STATION_ID_RE
+from vaultgate.issuing import ChallengeOrder
 from vaultgate.pipeline.classification import (
     MATCHERS,
     Direction,
@@ -36,6 +37,7 @@ from vaultgate.pipeline.classification import (
 )
 from vaultgate.pipeline.thresholds import CalibrationStatus, TechniqueCalibration, ThresholdsConfig
 from vaultgate.policy.config import (
+    CheckStatus,
     Level,
     LevelPolicy,
     LivenessRequirement,
@@ -115,6 +117,28 @@ class PolicyEngine:
 
     # --- public -----------------------------------------------------------------
 
+    def challenge_due(
+        self, request: auth_pb2.AuthRequest, lockouts: Lockouts
+    ) -> ChallengeOrder | None:
+        """The liveness challenge to ask for before capturing, or ``None`` for none.
+
+        One is due only if the level asks for the challenge alone, the check can pass at
+        all and no gate already refuses the attempt: nobody performs it for nothing. The
+        gallery is not consulted, or being asked would tell which users exist.
+        """
+        now = self._clock()
+        try:
+            level, _, _ = _admitted(request, lockouts, now)
+        except _Deny:
+            return None
+        gate = self._policy.liveness
+        if (
+            self._policy.levels.for_level(level).liveness is not LivenessRequirement.REQUIRED
+            or gate.status is not CheckStatus.CALIBRATED
+        ):
+            return None
+        return ChallengeOrder(gate.challenge_turns, gate.max_duration_ms, issued_at=now)
+
     def decide(
         self, request: auth_pb2.AuthRequest, gallery: Gallery, lockouts: Lockouts
     ) -> tuple[Decision, Lockouts]:
@@ -162,12 +186,7 @@ class PolicyEngine:
     def _evaluate(
         self, request: auth_pb2.AuthRequest, gallery: Gallery, lockouts: Lockouts, now: datetime
     ) -> _Outcome:
-        level = _requested_level(request)
-        station = _station(request)
-        claim = _claim(request)
-        _not_locked(lockouts, LockoutKey(station, claim or ANONYMOUS), now)
-        if level is Level.MINISTER and claim is None:
-            _deny(Reason.CLAIM_REQUIRED, "level 3 requires a claimed identity")
+        level, station, claim = _admitted(request, lockouts, now)
         evidence = self._fresh_evidence(request, station, now)
         probe = _single_face_embedding(evidence)
         self._quality_gate(evidence)
@@ -349,6 +368,19 @@ def quality_problem(q: evidence_pb2.QualityMetrics, gate: QualityPolicy) -> str 
         else:
             problems.append((abs(angle) > limit, f"{name} {angle:.1f} deg exceeds {limit}"))
     return next((detail for failed, detail in problems if failed), None)
+
+
+def _admitted(
+    request: auth_pb2.AuthRequest, lockouts: Lockouts, now: datetime
+) -> tuple[Level, str, str | None]:
+    """The gates that need no evidence: the level, the station and the claim, if any."""
+    level = _requested_level(request)
+    station = _station(request)
+    claim = _claim(request)
+    _not_locked(lockouts, LockoutKey(station, claim or ANONYMOUS), now)
+    if level is Level.MINISTER and claim is None:
+        _deny(Reason.CLAIM_REQUIRED, "level 3 requires a claimed identity")
+    return level, station, claim
 
 
 def _requested_level(request: auth_pb2.AuthRequest) -> Level:
