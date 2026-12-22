@@ -29,8 +29,10 @@ but adds state on both sides.
 **Consequences.** The check starts uncalibrated and denies, like an uncalibrated
 technique (ADR 0008), until it is measured on consented captures and physical
 attacks. After that it may open level 2 and will be required at level 1; level 3
-stays closed until a second factor exists. A bent print, a mask, an interactive
-deepfake and a compromised vision process are not stopped. Attempts take seconds
-instead of one frame. Failing after a challenge was issued must count towards the
-lockout, or it could be retried freely. People who cannot turn their head need
-another way in, which does not exist yet.
+stays closed until a second factor exists. It raises the cost of a print, not of a
+screen: photos of the victim facing each way, switched by hand, answer any
+challenge, and so does a video that shows the right turns. A bent print, a mask,
+an interactive deepfake and a compromised vision process are not stopped either.
+Attempts take seconds instead of one frame. Failing after a challenge was issued
+must count towards the lockout, or it could be retried freely. People who cannot
+turn their head need another way in, which does not exist yet.
