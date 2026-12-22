@@ -1,0 +1,37 @@
+# Weekly version updates. Commit prefixes follow the types and scopes accepted by
+# scripts/check_commit_msg.py. vcpkg (vision/) is not configured here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /core
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # OpenCV stays on 4.x: docs/adr/0009-opencv-pinned-to-4x.md
+      - dependency-name: opencv-python-headless
+        update-types: ["version-update:semver-major"]
