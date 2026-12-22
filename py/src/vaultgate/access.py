@@ -5,7 +5,8 @@
       ─► append the audit record ─► save lockouts ─► COMMIT ─► decision
 
 A liveness challenge gets an audit record of its own, committed before anyone sees it,
-so an attempt given up halfway still shows that it was issued.
+so an attempt given up halfway still shows that it was issued. The same transaction
+counts it as unanswered, until its attempt is decided.
 
 The decision, its audit record and the new lockout state are committed as one
 transaction before the decision is returned. If anything in that transaction
@@ -28,7 +29,7 @@ from types import MappingProxyType
 from vaultgate.audit import AuditLog
 from vaultgate.canonical import canonical_json
 from vaultgate.database import transaction
-from vaultgate.errors import AcquisitionError
+from vaultgate.errors import AcquisitionError, UnansweredChallengesError
 from vaultgate.issuing import draw
 from vaultgate.pipeline.acquisition import FrameSource
 from vaultgate.pipeline.pipeline import FaceAnalysis, FacePipeline, to_evidence
@@ -116,6 +117,8 @@ class AccessController:
         """Fill in the challenge, if one is due, and the evidence; or say why there is none."""
         try:
             self._issue_challenge(request)
+        except UnansweredChallengesError as exc:
+            return Reason.LOCKED_OUT, str(exc)
         except Exception as exc:  # fail closed: a challenge nobody recorded is not shown
             log.exception("challenge not issued", extra={"request_id": request.request_id})
             return Reason.INTERNAL_ERROR, f"challenge not issued: {type(exc).__name__}"
@@ -133,9 +136,10 @@ class AccessController:
     def _issue_challenge(self, request: auth_pb2.AuthRequest) -> None:
         """Draw and audit a challenge, then set it in ``request``, if the policy wants one."""
         with transaction(self.db):
-            order = self._engine.challenge_due(request, load_lockouts(self.db))
-            if order is None:
+            due = self._engine.challenge_due(request, load_lockouts(self.db))
+            if due is None:
                 return
+            order, lockouts = due
             challenge = draw(order)
             self._audit.append(
                 {
@@ -153,6 +157,7 @@ class AccessController:
                     "policy_version": self._engine.policy_version,
                 }
             )
+            save_lockouts(self.db, lockouts)
         request.issued_challenge.CopyFrom(challenge)
         request.challenge_issued_at.FromDatetime(order.issued_at)
 
@@ -169,6 +174,8 @@ def load_lockouts(db: sqlite3.Connection) -> Lockouts:
             failures=tuple(datetime.fromisoformat(t) for t in data["failures"]),
             strikes=int(data["strikes"]),
             locked_until=None if until is None else datetime.fromisoformat(until),
+            # Absent in states written before challenges were counted.
+            unanswered=tuple(datetime.fromisoformat(t) for t in data.get("unanswered", ())),
         )
     return Lockouts(MappingProxyType(entries))
 
@@ -186,6 +193,7 @@ def save_lockouts(db: sqlite3.Connection, lockouts: Lockouts) -> None:
                         "failures": [t.isoformat() for t in entry.failures],
                         "strikes": entry.strikes,
                         "locked_until": entry.locked_until and entry.locked_until.isoformat(),
+                        "unanswered": [t.isoformat() for t in entry.unanswered],
                     }
                 ).decode("utf-8"),
             )

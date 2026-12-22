@@ -58,6 +58,7 @@ lockout:
   backoff_factor: 2
   max_lockout_s: 3600
   anonymous_max_failures: 10
+  max_unanswered_challenges: 3
 """
 
 THRESHOLDS = """
@@ -182,6 +183,9 @@ def test_liveness_may_not_be_relaxed_at_a_higher_level(
     [
         ("min_brightness: 40", "min_brightness: 230", "brightness"),
         ("base_lockout_s: 30", "base_lockout_s: 7200", "lockout"),
+        # One broken capture must not lock anybody out.
+        ("max_unanswered_challenges: 3", "max_unanswered_challenges: 1", "max_unanswered"),
+        ("max_unanswered_challenges: 3", "max_unanswered_challenges: 21", "max_unanswered"),
         ("max_failures: 3", "max_failures: 0", "max_failures"),
         ("max_age_s: 5", "max_age_s: 0", "max_age_s"),
         ("status: calibrated", "status: provisional", "status"),

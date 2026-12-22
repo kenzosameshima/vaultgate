@@ -17,7 +17,7 @@ use crate::config::{
 };
 use crate::issuing::ChallengeOrder;
 use crate::liveness::challenge_problem;
-use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros, from_proto, to_proto};
+use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros, from_proto, to_iso, to_proto};
 use crate::matching::{Direction, Metric, accepts, rank, verify};
 
 /// Why access was granted or denied; values match `vaultgate.v1.DecisionReason`.
@@ -75,6 +75,12 @@ impl Reason {
             self,
             Reason::NoFace | Reason::MultipleFaces | Reason::LowQuality
         )
+    }
+
+    /// Whether the decision is about the answer to a challenge; the others leave it
+    /// unanswered.
+    fn is_about_the_answer(self) -> bool {
+        !matches!(self, Reason::VisionUnavailable | Reason::InternalError)
     }
 }
 
@@ -332,22 +338,48 @@ impl PolicyEngine {
     /// One is due only if the level asks for the challenge alone, the check can pass at
     /// all and no gate already refuses the attempt: nobody performs it for nothing. The
     /// gallery is not consulted, or being asked would tell which users exist.
-    #[must_use]
+    ///
+    /// The new lockout state counts it as unanswered; commit it before showing the
+    /// challenge.
+    ///
+    /// # Errors
+    /// Too many challenges went unanswered: the reason to refuse the attempt with, as
+    /// `LOCKED_OUT`.
     pub fn challenge_due(
         &self,
         request: &AuthRequest,
         lockouts: &Lockouts,
         now: Micros,
-    ) -> Option<ChallengeOrder> {
-        let (level, _, _) = admitted(request, lockouts, now).ok()?;
+    ) -> Result<Option<(ChallengeOrder, Lockouts)>, String> {
+        let Ok((level, station, claim)) = admitted(request, lockouts, now) else {
+            return Ok(None);
+        };
         let gate = &self.policy.liveness;
-        let due = self.policy.levels.for_level(level).liveness == LivenessRequirement::Required
-            && gate.status == CheckStatus::Calibrated;
-        due.then_some(ChallengeOrder {
+        if self.policy.levels.for_level(level).liveness != LivenessRequirement::Required
+            || gate.status != CheckStatus::Calibrated
+        {
+            return Ok(None);
+        }
+        let key = LockoutKey {
+            station_id: station.to_owned(),
+            user_id: claim.unwrap_or(ANONYMOUS).to_owned(),
+        };
+        let limits = &self.policy.lockout;
+        if let Some(resumes) = lockouts.issuing_resumes(&key, now, limits) {
+            return Err(format!(
+                "{} challenges unanswered by {} at {}; the next one at {}",
+                limits.max_unanswered_challenges,
+                key.user_id,
+                key.station_id,
+                to_iso(resumes)
+            ));
+        }
+        let order = ChallengeOrder {
             turns: gate.challenge_turns,
             max_duration_ms: gate.max_duration_ms,
             issued_at: now,
-        })
+        };
+        Ok(Some((order, lockouts.record_challenge(&key, now, limits))))
     }
 
     /// Decides `request` at `now`.
@@ -402,7 +434,12 @@ impl PolicyEngine {
             found = outcome(Reason::LivenessFailed, detail);
         }
         let decision = self.build(request, now, found);
-        let next = self.next_lockouts(&decision, lockouts, now);
+        let issued_at = request
+            .issued_challenge
+            .as_ref()
+            .and(request.challenge_issued_at.as_ref())
+            .and_then(from_proto);
+        let next = self.next_lockouts(&decision, lockouts, issued_at, now);
         (decision, next)
     }
 
@@ -554,16 +591,27 @@ impl PolicyEngine {
         }
     }
 
-    fn next_lockouts(&self, decision: &Decision, lockouts: &Lockouts, now: Micros) -> Lockouts {
+    fn next_lockouts(
+        &self,
+        decision: &Decision,
+        lockouts: &Lockouts,
+        issued_at: Option<Micros>,
+        now: Micros,
+    ) -> Lockouts {
         let key = |user: &str| LockoutKey {
             station_id: decision.station_id.clone(),
             user_id: user.to_owned(),
         };
+        let mut lockouts = lockouts.clone();
+        if let Some(at) = issued_at.filter(|_| decision.reason.is_about_the_answer()) {
+            let user = decision.claimed_user_id.as_deref().unwrap_or(ANONYMOUS);
+            lockouts = lockouts.answer_challenge(&key(user), at);
+        }
         if decision.reason == Reason::Granted {
             return lockouts.record_success(&key(&decision.matched_user_id));
         }
         if !decision.reason.counts() {
-            return lockouts.clone();
+            return lockouts;
         }
         let user = match (&decision.claimed_user_id, decision.reason) {
             (Some(claimed), _) => claimed.as_str(),

@@ -7,7 +7,8 @@
 //! ```
 //!
 //! A liveness challenge gets an audit record of its own, committed before anyone sees
-//! it, so an attempt given up halfway still shows that it was issued.
+//! it, so an attempt given up halfway still shows that it was issued. The same
+//! transaction counts it as unanswered, until its attempt is decided.
 //!
 //! The decision, its audit record and the new lockout state commit together
 //! before the decision is returned. If that transaction fails the attempt is
@@ -108,19 +109,22 @@ impl AccessController {
         request.evidence = None;
         request.issued_challenge = None;
         request.challenge_issued_at = None;
-        let capture = match self.issue_challenge(&mut request, clock()) {
-            Ok(()) => acquire(&request.station_id, request.issued_challenge.as_ref()),
+        let refusal = match self.issue_challenge(&mut request, clock()) {
+            Ok(None) => match acquire(&request.station_id, request.issued_challenge.as_ref()) {
+                Capture::Evidence(evidence) => {
+                    request.evidence = Some(*evidence);
+                    None
+                }
+                Capture::Stale(detail) => Some((Reason::StaleEvidence, detail)),
+                Capture::Unavailable(detail) => Some((Reason::VisionUnavailable, detail)),
+                Capture::Failed(detail) => Some((Reason::InternalError, detail)),
+            },
+            Ok(Some(too_many)) => Some((Reason::LockedOut, too_many)),
             // Fail closed: a challenge nobody recorded is not shown.
-            Err(error) => Capture::Failed(format!("challenge not issued: {error}")),
-        };
-        let refusal = match capture {
-            Capture::Evidence(evidence) => {
-                request.evidence = Some(*evidence);
-                None
+            Err(error) => {
+                let detail = format!("challenge not issued: {error}");
+                Some((Reason::InternalError, detail))
             }
-            Capture::Stale(detail) => Some((Reason::StaleEvidence, detail)),
-            Capture::Unavailable(detail) => Some((Reason::VisionUnavailable, detail)),
-            Capture::Failed(detail) => Some((Reason::InternalError, detail)),
         };
         match self.record(&request, refusal, clock()) {
             Ok(decision) => decision,
@@ -134,17 +138,20 @@ impl AccessController {
     }
 
     /// Draws and audits a challenge, then sets it in `request`, if the policy wants one.
+    /// Returns why not, when too many went unanswered.
     fn issue_challenge(
         &mut self,
         request: &mut AuthRequest,
         now: Micros,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Option<String>, StoreError> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let lockouts = load_lockouts(&tx)?;
-        let Some(order) = self.engine.challenge_due(request, &lockouts, now) else {
-            return Ok(());
+        let (order, lockouts) = match self.engine.challenge_due(request, &lockouts, now) {
+            Ok(Some(due)) => due,
+            Ok(None) => return Ok(None),
+            Err(too_many) => return Ok(Some(too_many)),
         };
         let challenge = draw(&order).map_err(|e| StoreError(format!("no randomness: {e}")))?;
         let turns: Vec<&str> = challenge
@@ -165,10 +172,11 @@ impl AccessController {
                 "policy_version": self.engine.policy_version,
             }),
         )?;
+        save_lockouts(&tx, &lockouts)?;
         tx.commit()?;
         request.issued_challenge = Some(challenge);
         request.challenge_issued_at = Some(to_proto(order.issued_at));
-        Ok(())
+        Ok(None)
     }
 
     fn record(
@@ -221,12 +229,15 @@ pub fn load_lockouts(db: &Connection) -> Result<Lockouts, StoreError> {
             ))
         };
         let state: Value = serde_json::from_str(&state).map_err(|_| bad())?;
-        let failures = state["failures"]
-            .as_array()
-            .ok_or_else(bad)?
-            .iter()
-            .map(|t| t.as_str().and_then(from_iso).ok_or_else(bad))
-            .collect::<Result<Vec<_>, _>>()?;
+        let times = |list: &Value| -> Result<Vec<Micros>, StoreError> {
+            let times = list.as_array().ok_or_else(bad)?.iter();
+            times
+                .map(|t| t.as_str().and_then(from_iso).ok_or_else(bad))
+                .collect()
+        };
+        let failures = times(&state["failures"])?;
+        // Absent in states written before challenges were counted.
+        let unanswered = state.get("unanswered").map_or(Ok(Vec::new()), times)?;
         let strikes = state["strikes"]
             .as_u64()
             .and_then(|s| u32::try_from(s).ok())
@@ -244,6 +255,7 @@ pub fn load_lockouts(db: &Connection) -> Result<Lockouts, StoreError> {
                 failures,
                 strikes,
                 locked_until,
+                unanswered,
             },
         );
     }
@@ -261,6 +273,7 @@ pub fn save_lockouts(db: &Connection, lockouts: &Lockouts) -> Result<(), StoreEr
             "failures": entry.failures.iter().map(|&t| to_iso(t)).collect::<Vec<_>>(),
             "strikes": entry.strikes,
             "locked_until": entry.locked_until.map(to_iso),
+            "unanswered": entry.unanswered.iter().map(|&t| to_iso(t)).collect::<Vec<_>>(),
         }));
         db.execute(
             "INSERT INTO lockouts (station_id, user_id, state) VALUES (?1, ?2, ?3)",

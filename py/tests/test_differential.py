@@ -15,6 +15,8 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -26,7 +28,9 @@ import yaml
 
 from test_cli import ANA, REPO, STRANGER, FaceAtTheDoor, fake_pipeline
 from vaultgate import cli
+from vaultgate.errors import CaptureStoppedError
 from vaultgate.issuing import prompt
+from vaultgate.pipeline.challenge import Stopped
 from vaultgate.v1 import evidence_pb2
 from vaultgate.vision_service import RunningServer, serve
 
@@ -165,6 +169,8 @@ def test_python_and_rust_decide_and_audit_alike(
     asking = policy_that_asks(tmp_path)
     attempts = [(*attempt, POLICY) for attempt in SCENARIO]
     attempts += [("general", "ghost", face, asking) for face in ASKED_FACES]
+    # Nobody answers these three, so the fourth is not asked.
+    attempts += [("general", "phantom", face, asking) for face in ("none", "none", "none", "ana")]
     for level, claim, face, policy in attempts:
         args = attempt_args(level, claim, doors[face])
         python_code = cli.main([*options(python_home, policy), *args])
@@ -183,7 +189,7 @@ def test_python_and_rust_decide_and_audit_alike(
             assert shown == (prompt_of(issued) if asked else ""), args
 
     python_events, rust_events = events(python_home), events(rust_home)
-    challenges = len(ASKED_FACES) - 1  # the last one is locked out
+    challenges = len(ASKED_FACES) - 1 + 3  # the last one of each is locked out
     assert len(python_events) == len(rust_events) == 1 + len(attempts) + challenges
     for p, r in zip(python_events, rust_events, strict=True):
         assert same_event(p, r), (p, r)
@@ -198,6 +204,65 @@ def test_python_and_rust_decide_and_audit_alike(
         check=False,
     )
     assert (verified.returncode, verified.stdout) == (0, python_verdict)
+
+
+class NobodyAnswers(FaceAtTheDoor):
+    """A camera that films until the caller gives up."""
+
+    def record(
+        self, station_id: str, challenge: evidence_pb2.LivenessChallenge, stopped: Stopped
+    ) -> evidence_pb2.VisionEvidence:
+        while not stopped():
+            time.sleep(0.01)
+        raise CaptureStoppedError("the caller no longer waits for the capture")
+
+
+def test_stopping_the_process_after_the_prompt_does_not_give_another_challenge(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Both cores share one database, so both see what the other left unanswered."""
+    commands: dict[str, list[str | Path]] = {
+        "python": [
+            sys.executable,
+            "-c",
+            "from vaultgate.cli import main; raise SystemExit(main())",
+        ],
+        "rust": [core_binary()],
+    }
+    assert cli.main([*options(tmp_path), "init"]) == 0
+    policy = policy_that_asks(tmp_path)
+    server = serve(NobodyAnswers(ANA), host="127.0.0.1", port=0)
+    args = [*options(tmp_path, policy), *attempt_args("general", "ana", server.address, timeout=30)]
+    try:
+        for name in ("python", "rust", "python"):  # the limit of the shipped policy
+            with subprocess.Popen(
+                [*commands[name], *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            ) as process:
+                assert process.stderr is not None
+                assert process.stderr.readline().startswith("Liveness check"), name
+                process.kill()
+        for command in commands.values():
+            done = subprocess.run([*command, *args], capture_output=True, text=True, check=False)
+            assert (done.returncode, done.stderr) == (1, "")
+            assert done.stdout.startswith("DENIED LOCKED_OUT"), done.stdout
+        assert [e["kind"] for e in events(tmp_path)] == ["challenge"] * 3 + ["decision"] * 2
+        python, rust = (e["detail"] for e in events(tmp_path)[3:])
+        assert python == rust
+        assert python.startswith("3 challenges unanswered by ana at door-1; the next one at ")
+
+        unlock = ["unlock", "--station", "door-1", "--claim", "ana"]
+        assert cli.main([*options(tmp_path), *unlock]) == 0
+        assert events(tmp_path)[-1]["unanswered"] == 3
+        with subprocess.Popen(
+            [*commands["rust"], *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        ) as process:
+            assert process.stderr is not None
+            assert process.stderr.readline().startswith("Liveness check")
+            process.kill()
+    finally:
+        server.stop(grace=0)
+    capsys.readouterr()
+    assert cli.main([*options(tmp_path), "audit", "verify"]) == 0
 
 
 def test_rust_refuses_usage_and_configuration_errors(tmp_path: Path) -> None:

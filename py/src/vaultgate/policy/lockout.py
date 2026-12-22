@@ -1,5 +1,10 @@
 """Lockout after repeated failures, keyed by (station, user), with exponential backoff.
 
+The same key limits the liveness challenges that go unanswered: each is recorded when it is
+issued and forgotten when its attempt is decided, and too many inside the window end the
+issuing of others until the oldest leaves it. There is no backoff: whoever stays just under
+a limit never meets one, so it would only prolong the harm to the person at the door.
+
 Keying by station and claimed user, instead of by user alone, limits the
 denial of service an attacker can inflict: failing on purpose with someone
 else's identity locks that person out at *that* station only. Unclaimed 1:N
@@ -33,6 +38,8 @@ class LockoutEntry:
     # Lockouts served since the last success; drives the backoff.
     strikes: int = 0
     locked_until: datetime | None = None
+    # Issue times of the liveness challenges with no decision on an answer to them.
+    unanswered: tuple[datetime, ...] = ()
 
 
 def _empty() -> Mapping[LockoutKey, LockoutEntry]:
@@ -72,12 +79,46 @@ class Lockouts:
         )
         return self._with(
             key,
-            LockoutEntry(
+            replace(
+                entry,
                 failures=(),
                 strikes=entry.strikes + 1,
                 locked_until=now + timedelta(seconds=duration),
             ),
         )
+
+    def issuing_resumes(
+        self, key: LockoutKey, now: datetime, policy: LockoutPolicy
+    ) -> datetime | None:
+        """When ``key`` may be issued a challenge again, or ``None`` if it may be now."""
+        pending = self._unanswered(key, now, policy)
+        excess = len(pending) - policy.max_unanswered_challenges
+        return None if excess < 0 else pending[excess] + timedelta(seconds=policy.window_s)
+
+    def record_challenge(self, key: LockoutKey, now: datetime, policy: LockoutPolicy) -> "Lockouts":
+        """A challenge was issued to ``key``; it counts as unanswered from now on."""
+        entry = self.entries.get(key, LockoutEntry())
+        return self._with(
+            key, replace(entry, unanswered=(*self._unanswered(key, now, policy), now))
+        )
+
+    def answer_challenge(self, key: LockoutKey, issued_at: datetime) -> "Lockouts":
+        """The attempt with the challenge issued at ``issued_at`` was decided."""
+        entry = self.entries.get(key)
+        if entry is None or issued_at not in entry.unanswered:
+            return self
+        pending = list(entry.unanswered)
+        pending.remove(issued_at)
+        entry = replace(entry, unanswered=tuple(pending))
+        return self._with(key, None if entry == LockoutEntry() else entry)
+
+    def _unanswered(
+        self, key: LockoutKey, now: datetime, policy: LockoutPolicy
+    ) -> tuple[datetime, ...]:
+        """Issue times inside the window, oldest first."""
+        window = timedelta(seconds=policy.window_s)
+        entry = self.entries.get(key, LockoutEntry())
+        return tuple(sorted(t for t in entry.unanswered if now - t < window))
 
     def record_success(self, key: LockoutKey) -> "Lockouts":
         return self._with(key, None) if key in self.entries else self

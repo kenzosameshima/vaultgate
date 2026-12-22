@@ -22,7 +22,7 @@ import numpy as np
 import numpy.typing as npt
 
 from vaultgate.canonical import canonical_json, sha256_hex
-from vaultgate.errors import ConfigError
+from vaultgate.errors import ConfigError, UnansweredChallengesError
 from vaultgate.identifiers import STATION_ID_RE
 from vaultgate.issuing import ChallengeOrder
 from vaultgate.pipeline.classification import (
@@ -59,6 +59,8 @@ COUNTED_FAILURES = frozenset(
 # Capture problems, which do not count, unless a liveness challenge was issued: then
 # they are a failure to meet it, or the challenge could be retried freely.
 CAPTURE_PROBLEMS = frozenset({Reason.NO_FACE, Reason.MULTIPLE_FACES, Reason.LOW_QUALITY})
+# Denials that say nothing about the answer to a challenge, which stays unanswered.
+UNANSWERED = frozenset({Reason.VISION_UNAVAILABLE, Reason.INTERNAL_ERROR})
 VALID_LEVELS = frozenset(int(level) for level in Level)
 
 
@@ -119,8 +121,12 @@ class PolicyEngine:
 
     def challenge_due(
         self, request: auth_pb2.AuthRequest, lockouts: Lockouts
-    ) -> ChallengeOrder | None:
+    ) -> tuple[ChallengeOrder, Lockouts] | None:
         """The liveness challenge to ask for before capturing, or ``None`` for none.
+
+        The new lockout state counts it as unanswered; commit it before showing the
+        challenge. Raises ``UnansweredChallengesError`` when too many already are: the
+        attempt is then to be refused as ``LOCKED_OUT``.
 
         One is due only if the level asks for the challenge alone, the check can pass at
         all and no gate already refuses the attempt: nobody performs it for nothing. The
@@ -128,7 +134,7 @@ class PolicyEngine:
         """
         now = self._clock()
         try:
-            level, _, _ = _admitted(request, lockouts, now)
+            level, station, claim = _admitted(request, lockouts, now)
         except _Deny:
             return None
         gate = self._policy.liveness
@@ -137,7 +143,16 @@ class PolicyEngine:
             or gate.status is not CheckStatus.CALIBRATED
         ):
             return None
-        return ChallengeOrder(gate.challenge_turns, gate.max_duration_ms, issued_at=now)
+        key = LockoutKey(station, claim or ANONYMOUS)
+        limits = self._policy.lockout
+        resumes = lockouts.issuing_resumes(key, now, limits)
+        if resumes is not None:
+            raise UnansweredChallengesError(
+                f"{limits.max_unanswered_challenges} challenges unanswered by {key.user_id} "
+                f"at {key.station_id}; the next one at {resumes.isoformat()}"
+            )
+        order = ChallengeOrder(gate.challenge_turns, gate.max_duration_ms, issued_at=now)
+        return order, lockouts.record_challenge(key, now, limits)
 
     def decide(
         self, request: auth_pb2.AuthRequest, gallery: Gallery, lockouts: Lockouts
@@ -331,6 +346,10 @@ class PolicyEngine:
         self, request: auth_pb2.AuthRequest, decision: Decision, lockouts: Lockouts, now: datetime
     ) -> Lockouts:
         station = request.station_id
+        issued_at = _issued_at(request)
+        if issued_at is not None and decision.reason not in UNANSWERED:
+            key = LockoutKey(station, decision.claimed_user_id or ANONYMOUS)
+            lockouts = lockouts.answer_challenge(key, issued_at)
         if decision.reason is Reason.GRANTED:
             return lockouts.record_success(LockoutKey(station, decision.matched_user_id))
         if decision.reason not in COUNTED_FAILURES:
@@ -399,6 +418,15 @@ def _claim(request: auth_pb2.AuthRequest) -> str | None:
     if request.HasField("claimed_user_id") and request.claimed_user_id:
         return request.claimed_user_id
     return None
+
+
+def _issued_at(request: auth_pb2.AuthRequest) -> datetime | None:
+    if not request.HasField("issued_challenge"):
+        return None
+    try:
+        return request.challenge_issued_at.ToDatetime(tzinfo=UTC)
+    except (OverflowError, ValueError):  # not a time, so no challenge was issued at it
+        return None
 
 
 def _not_locked(lockouts: Lockouts, key: LockoutKey, now: datetime) -> None:

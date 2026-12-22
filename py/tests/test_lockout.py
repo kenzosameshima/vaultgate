@@ -12,6 +12,7 @@ POLICY = LockoutPolicy(
     backoff_factor=2,
     max_lockout_s=100,
     anonymous_max_failures=5,
+    max_unanswered_challenges=2,
 )
 T0 = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 MINISTER_AT_DOOR_1 = LockoutKey("door-1", "minister")
@@ -88,3 +89,11 @@ def test_recording_returns_a_new_state_and_leaves_the_old_one_untouched() -> Non
     assert before.locked_until(MINISTER_AT_DOOR_1, T0 + seconds(2)) is None
     assert after.locked_until(MINISTER_AT_DOOR_1, T0 + seconds(2)) is not None
     assert before == Lockouts()
+
+
+def test_a_lowered_limit_waits_until_enough_challenges_expire() -> None:
+    lockouts = Lockouts()
+    for at in (0, 10, 20):
+        lockouts = lockouts.record_challenge(MINISTER_AT_DOOR_1, T0 + seconds(at), POLICY)
+    resumes = lockouts.issuing_resumes(MINISTER_AT_DOOR_1, T0 + seconds(30), POLICY)
+    assert resumes == T0 + seconds(10 + 300)

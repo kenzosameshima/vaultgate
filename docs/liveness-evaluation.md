@@ -18,7 +18,7 @@ uv run python -m vaultgate.evaluation.liveness --trials 400 --seed 20261222
 ```
 
 - **Code**: vaultgate 0.1.0
-- **Limits**: `config/policy.yaml` version 2026.12.3, status `uncalibrated`
+- **Limits**: `config/policy.yaml` version 2026.12.4, status `uncalibrated`
 - **Trials**: 400 per condition, seed 20261222. Intervals are 95%
   Wilson score intervals: they cover the sampling of the simulation, not its realism.
 

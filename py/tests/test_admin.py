@@ -16,7 +16,7 @@ from vaultgate.audit import AuditLog
 from vaultgate.database import connect, transaction
 from vaultgate.errors import VaultError
 from vaultgate.policy.config import Level
-from vaultgate.v1 import auth_pb2
+from vaultgate.v1 import auth_pb2, evidence_pb2
 from vaultgate.vault import TemplateVault
 
 KEY = bytes(range(32))
@@ -181,6 +181,7 @@ def test_unlock_clears_one_user_at_one_station_and_is_audited(db: sqlite3.Connec
         "claimed_user_id": "ana",
         "failures": 0,
         "strikes": 1,
+        "unanswered": 0,
         "locked_until": "2026-11-16T12:00:30+00:00",
         "at": "2026-11-16T13:00:00+00:00",
     }
@@ -202,6 +203,22 @@ def test_unlock_clears_the_anonymous_key_of_one_station(db: sqlite3.Connection) 
     assert attempt(db, None, ANA_FACE) == "GRANTED"
     assert attempt(db, None, ANA_FACE, "door-2") == "LOCKED_OUT"
     assert attempt(db, "minister", MINISTER_FACE) == "LOCKED_OUT"
+
+
+def test_unlock_clears_the_challenges_left_unanswered(db: sqlite3.Connection) -> None:
+    def broken(station: str, challenge: object) -> evidence_pb2.VisionEvidence:
+        raise OSError("no camera")
+
+    def reason() -> str:
+        decision = controller(db).attempt("door-1", Level.MINISTER, "minister", broken)
+        return auth_pb2.DecisionReason.Name(decision.reason).removeprefix("DECISION_REASON_")
+
+    assert [reason() for _ in range(3)] == ["INTERNAL_ERROR", "INTERNAL_ERROR", "LOCKED_OUT"]
+    unlock(db, "door-1", "minister", now=LATER)
+    record = events(db)[-1]
+    assert (record["kind"], record["failures"], record["unanswered"]) == ("unlock", 0, 2)
+    assert reason() == "INTERNAL_ERROR"
+    assert AuditLog(db).verify().intact
 
 
 def test_unlock_without_recorded_failures_is_an_error_and_writes_nothing(
