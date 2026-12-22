@@ -41,6 +41,7 @@ liveness:
   max_frontal_parallax: 0.12
   max_return_shift: 0.08
   min_turn_shift: 0.15
+  max_step_share: 0.75
   peak_tolerance: 0.03
   min_key_frame_similarity: 0.363
 levels:
@@ -192,6 +193,8 @@ def test_liveness_may_not_be_relaxed_at_a_higher_level(
         ("max_frontal_parallax: 0.12", "max_frontal_parallax: -1", "max_frontal_parallax"),
         ("min_turn_shift: 0.15", "min_turn_shift: .inf", "min_turn_shift"),
         ("min_turn_shift: 0.15", "min_turn_shift: 0.08", "max_return_shift"),
+        ("max_step_share: 0.75", "max_step_share: 0", "max_step_share"),
+        ("max_step_share: 0.75", "max_step_share: 1.1", "max_step_share"),
         ("peak_tolerance: 0.03", "peak_tolerance: 1.5", "peak_tolerance"),
         ("min_key_frame_similarity: 0.363", "min_key_frame_similarity: 0", "similarity"),
     ],

@@ -186,6 +186,9 @@ pub struct LivenessPolicy {
     pub max_return_shift: f64,
     /// A turn starts at this shift.
     pub min_turn_shift: f64,
+    /// Largest change of parallax between consecutive frames of a turn, out or back, as
+    /// a share of its largest shift.
+    pub max_step_share: f64,
     /// How far below the furthest frame of a turn its key frame may be.
     pub peak_tolerance: f64,
     /// Cosine similarity between every key frame and the last one.
@@ -211,6 +214,7 @@ impl LivenessPolicy {
             ("max_frontal_parallax", self.max_frontal_parallax),
             ("max_return_shift", self.max_return_shift),
             ("min_turn_shift", self.min_turn_shift),
+            ("max_step_share", self.max_step_share),
             ("min_key_frame_similarity", self.min_key_frame_similarity),
         ] {
             if !(value > 0.0 && value <= 1.0) {
@@ -533,7 +537,7 @@ mod tests {
             "liveness": {"status": "calibrated", "max_duration_ms": 6000, "max_frame_gap_ms": 250,
                          "max_movement": 0.35, "min_landmark_span_px": 10, "min_axis_sine": 0.5,
                          "max_frontal_parallax": 0.12, "max_return_shift": 0.08,
-                         "min_turn_shift": 0.15, "peak_tolerance": 0.03,
+                         "min_turn_shift": 0.15, "max_step_share": 0.75, "peak_tolerance": 0.03,
                          "min_key_frame_similarity": 0.363},
             "levels": {"general": level("low", "required"),
                        "director": level(director_point, director_liveness),
@@ -597,6 +601,8 @@ mod tests {
             ("max_frontal_parallax", json!(-1)),
             ("min_turn_shift", json!(1.5)),
             ("min_turn_shift", json!(0.08)),
+            ("max_step_share", json!(0)),
+            ("max_step_share", json!(1.1)),
             ("peak_tolerance", json!(1.5)),
             ("min_key_frame_similarity", json!(0)),
         ] {

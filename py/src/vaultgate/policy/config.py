@@ -132,6 +132,9 @@ class LivenessPolicy(StrictModel):
     # A turn starts at min_turn_shift and is over at max_return_shift.
     max_return_shift: float = Field(gt=0, le=1)
     min_turn_shift: float = Field(gt=0, le=1)
+    # Largest change of parallax between consecutive frames of a turn, out or back, as a
+    # share of its largest shift: a cut between two pictures covers all of it at once.
+    max_step_share: float = Field(gt=0, le=1)
     # How far below the furthest frame of a turn its key frame may be.
     peak_tolerance: float = Field(ge=0, le=1)
     # Cosine similarity between every key frame and the last one.

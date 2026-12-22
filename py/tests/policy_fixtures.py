@@ -23,6 +23,7 @@ LIVENESS = {
     "max_frontal_parallax": 0.12,
     "max_return_shift": 0.08,
     "min_turn_shift": 0.15,
+    "max_step_share": 0.75,
     "peak_tolerance": 0.03,
     "min_key_frame_similarity": 0.363,
 }

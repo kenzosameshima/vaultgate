@@ -108,6 +108,7 @@ DEGENERATE = "the face geometry is degenerate"
 JUMP = "the face moved too far between frames"
 NOT_FRONTAL = "the capture does not start and end frontal"
 WRONG_TURNS = "the turns are not the ones of the challenge"
+NOT_GRADUAL = "a turn is not gradual"
 KEY_FRAME = "a key frame has no embedding"
 OTHER_PERSON = "the key frames do not show one person"
 
@@ -179,6 +180,17 @@ FAILURES: list[tuple[str, auth_pb2.AuthRequest, str]] = [
     ("ends-further-turned-than-it-started",
      bruno(turns=(LEFT,), yaws=[7, 17, 27, 36, 25, 14.5]), NOT_FRONTAL),
     ("ends-turned", bruno(yaws=path((LEFT, RIGHT))[:-3]), NOT_FRONTAL),
+    # --- a hard cut between pictures of a head facing each way
+    ("hard-cut-between-photos", bruno(yaws=[0, 0, 30, 30, 0, 0, -30, -30, 0, 0]), NOT_GRADUAL),
+    ("hard-cut-on-the-way-out", bruno(turns=(LEFT,), yaws=[0, 30, 20, 10, 0]), NOT_GRADUAL),
+    ("hard-cut-on-the-way-back", bruno(turns=(LEFT,), yaws=[0, 10, 20, 30, 0]), NOT_GRADUAL),
+    ("hard-cut-in-the-second-turn-only",
+     bruno(yaws=[0, 15, 30, 15, 0, -30, -15, 0]), NOT_GRADUAL),
+    ("hard-cut-after-a-movement-that-is-no-turn",
+     bruno(turns=(LEFT,), yaws=[0, 10, 0, 30, 15, 0]), NOT_GRADUAL),
+    ("hard-cut-to-a-barely-turned-photo",
+     bruno(turns=(LEFT,), yaws=[0, 18, 18, 0]), NOT_GRADUAL),
+    ("one-step-just-too-large", bruno(turns=(LEFT,), yaws=[0, 24, 30, 15, 0]), NOT_GRADUAL),
     # --- a flat picture
     ("flat-print-turned", bruno(points=PRINT, yaws=path((LEFT, RIGHT), peak_deg=50)), WRONG_TURNS),
     ("flat-print-tilted",
@@ -213,6 +225,12 @@ CASES = [
     Case("liveness-one-turn", bruno(turns=(LEFT,)), Reason.GRANTED),
     Case("liveness-two-turns", bruno(), Reason.GRANTED),
     Case("liveness-repeated-turns", bruno(turns=(RIGHT, RIGHT, LEFT)), Reason.GRANTED),
+    Case("liveness-one-frame-on-the-way-out-and-back",
+         bruno(yaws=[0, 15, 30, 15, 0, -15, -30, -15, 0]), Reason.GRANTED),
+    Case("liveness-one-large-step",
+         bruno(turns=(LEFT,), yaws=[0, 23, 30, 15, 0]), Reason.GRANTED),
+    Case("liveness-small-turn-after-a-large-one",
+         bruno(yaws=[0, 20, 40, 20, 0, -10, -20, -10, 0]), Reason.GRANTED),
     Case("liveness-tilted-head",
          bruno(pose=lambda yaw: rotation(yaw, pitch_deg=8, roll_deg=-10)), Reason.GRANTED),
     Case("liveness-start-within-the-clock-skew",

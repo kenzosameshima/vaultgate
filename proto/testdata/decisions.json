@@ -28,6 +28,7 @@
    "max_frontal_parallax": 0.12,
    "max_return_shift": 0.08,
    "min_turn_shift": 0.15,
+   "max_step_share": 0.75,
    "peak_tolerance": 0.03,
    "min_key_frame_similarity": 0.363
   },
@@ -1449,6 +1450,93 @@
     {
      "now": "2026-11-16T12:00:00+00:00",
      "request_base64": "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",
+     "decision": {
+      "granted": true,
+      "reason": "GRANTED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "bruno",
+      "effective_level": 2,
+      "score": 1.0,
+      "threshold": 0.9,
+      "metric": "cosine_similarity",
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": ""
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "liveness-one-frame-on-the-way-out-and-back",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq8QcKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/co0HCgcKAgECEMA+EgsIvuDr1wYQgISvXxpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaWAhkEAEaFA3nqHxDFRTTEEMdAABSQyUAQINDIjwKCg3sPJpDFfyaQkMSCg3Z5cdDFdvVQ0MaCg3p27dDFeJ/fEMiCg0mI6BDFd/il0MqCg1tBMRDFXc0l0MaawjIARABGhQNsVaPQxWfpRBDHQAAUkMlAECDQyI8CgoNGA2tQxXPs0JDEgoNLRnUQxWkAkVDGgoN8SrNQxW2P3xDIgoN+SKzQxXZtJdDKgoNRb3RQxUhbpZDKhC4bVs+27ZtP7htWz64bVs+GlkIrAIQARoUDeeofEMVFNMQQx0AAFJDJQBAg0MiPAoKDew8mkMV/JpCQxIKDdnlx0MV29VDQxoKDenbt0MV4n98QyIKDSYjoEMV3+KXQyoKDW0ExEMVdzSXQxpZCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MaWQj0AxABGhQNGVcxQxUU0xBDHQAAUkMlAECDQyI8CgoNTjRwQxXb1UNDEgoNFMOlQxX8mkJDGgoNFySIQxXif3xDIgoNJ/d3QxV3NJdDKgoN2tyfQxXf4pdDGmsI2AQQARoUDZ9SD0MVn6UQQx0AAFJDJQBAg0MiPAoKDabNV0MVpAJFQxIKDejykkMVz7NCQxoKDR+qZUMVtj98QyIKDXWFXEMVIW6WQyoKDQfdjEMV2bSXQyoQuG1bPtu2bT+4bVs+uG1bPhpZCLwFEAEaFA0ZVzFDFRTTEEMdAABSQyUAQINDIjwKCg1ONHBDFdvVQ0MSCg0Uw6VDFfyaQkMaCg0XJIhDFeJ/fEMiCg0n93dDFXc0l0MqCg3a3J9DFd/il0MaawigBhABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDKhAAAAAAAACAPwAAAAAAAAAAMgcKAgECEMA+OgwIveDr1wYQgM7kzQI=",
+     "decision": {
+      "granted": true,
+      "reason": "GRANTED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "bruno",
+      "effective_level": 2,
+      "score": 1.0,
+      "threshold": 0.9,
+      "metric": "cosine_similarity",
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": ""
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "liveness-one-large-step",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq8wQKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/co8ECgYKAQEQwD4SDAi+4OvXBhCAjI2eAhpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaWAhkEAEaFA38u4dDFTS+EEMdAABSQyUAQINDIjwKCg0dUqRDFWGYQkMSCg3O7c5DFXZtREMaCg3qr8NDFWNifEMiCg1rZapDFYPVl0MqCg2t1stDFePRlkMaawjIARABGhQNsVaPQxWfpRBDHQAAUkMlAECDQyI8CgoNGA2tQxXPs0JDEgoNLRnUQxWkAkVDGgoN8SrNQxW2P3xDIgoN+SKzQxXZtJdDKgoNRb3RQxUhbpZDKhC4bVs+27ZtP7htWz64bVs+GlkIrAIQARoUDeeofEMVFNMQQx0AAFJDJQBAg0MiPAoKDew8mkMV/JpCQxIKDdnlx0MV29VDQxoKDenbt0MV4n98QyIKDSYjoEMV3+KXQyoKDW0ExEMVdzSXQxprCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAyBgoBARDAPjoLCL7g69cGEIDC1y8=",
+     "decision": {
+      "granted": true,
+      "reason": "GRANTED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "bruno",
+      "effective_level": 2,
+      "score": 1.0,
+      "threshold": 0.9,
+      "metric": "cosine_similarity",
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": ""
+     },
+     "lockouts": []
+    }
+   ]
+  },
+  {
+   "name": "liveness-small-turn-after-a-large-one",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq8QcKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/co0HCgcKAgECEMA+EgsIvuDr1wYQgISvXxpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaWAhkEAEaFA0QSYRDFfvGEEMdAABSQyUAQINDIjwKCg3oiaBDFReVQkMSCg08bcxDFQAyREMaCg0+XL9DFchufEMiCg2LkaZDFZDdl0MqCg1kCMlDFfT4lkMaawjIARABGhQNceaYQxXDeRBDHQAAUkMlAECDQyI8CgoNm/u4QxVXCUNDEgoNBsTZQxVb60VDGgoNjOzYQxUEAnxDIgoNt9q+QxVAZpdDKgoNUHnYQxXOzpVDKhAZHIM+LHFlPxkcgz4ZHIM+GlkIrAIQARoUDRBJhEMV+8YQQx0AAFJDJQBAg0MiPAoKDeiJoEMVF5VCQxIKDTxtzEMVADJEQxoKDT5cv0MVyG58QyIKDYuRpkMVkN2XQyoKDWQIyUMV9PiWQxpZCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MaWQj0AxABGhQNTKk9QxXc2xBDHQAAUkMlAECDQyI8CgoN7Bd6QxVtg0NDEgoNd/+rQxX/rkJDGgoNI+6PQxVPjHxDIgoNCGKBQxVKaJdDKgoNpUumQxX/3ZdDGmsI2AQQARoUDeBtJUMV+8YQQx0AAFJDJQBAg0MiPAoKDYclZ0MVADJEQxIKDRh2n0MVF5VCQxoKDcKjgEMVyG58QyIKDTjvbUMV9PiWQyoKDXVumUMVkN2XQyoQo/gjPvT0dT+j+CM+o/gjPhpZCLwFEAEaFA1MqT1DFdzbEEMdAABSQyUAQINDIjwKCg3sF3pDFW2DQ0MSCg13/6tDFf+uQkMaCg0j7o9DFU+MfEMiCg0IYoFDFUpol0MqCg2lS6ZDFf/dl0MaawigBhABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDKhAAAAAAAACAPwAAAAAAAAAAMgcKAgECEMA+OgwIveDr1wYQgM7kzQI=",
      "decision": {
       "granted": true,
       "reason": "GRANTED",
@@ -3422,6 +3510,279 @@
    ]
   },
   {
+   "name": "liveness-hard-cut-between-photos",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIqzAgKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/cugHCgcKAgECEMA+EgsIvuDr1wYQgMLXLxpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaWAhkEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MaawjIARABGhQNsVaPQxWfpRBDHQAAUkMlAECDQyI8CgoNGA2tQxXPs0JDEgoNLRnUQxWkAkVDGgoN8SrNQxW2P3xDIgoN+SKzQxXZtJdDKgoNRb3RQxUhbpZDKhC4bVs+27ZtP7htWz64bVs+GlkIrAIQARoUDbFWj0MVn6UQQx0AAFJDJQBAg0MiPAoKDRgNrUMVz7NCQxIKDS0Z1EMVpAJFQxoKDfEqzUMVtj98QyIKDfkis0MV2bSXQyoKDUW90UMVIW6WQxpZCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MaWQj0AxABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDGmsI2AQQARoUDZ9SD0MVn6UQQx0AAFJDJQBAg0MiPAoKDabNV0MVpAJFQxIKDejykkMVz7NCQxoKDR+qZUMVtj98QyIKDXWFXEMVIW6WQyoKDQfdjEMV2bSXQyoQuG1bPtu2bT+4bVs+uG1bPhpZCLwFEAEaFA2fUg9DFZ+lEEMdAABSQyUAQINDIjwKCg2mzVdDFaQCRUMSCg3o8pJDFc+zQkMaCg0fqmVDFbY/fEMiCg11hVxDFSFulkMqCg0H3YxDFdm0l0MaWQigBhABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDGmsIhAcQARoUDQAAV0MV+eIQQx0AAFJDJQBAg0MiPAoKDQAAiEMVAABDQxIKDQAAuEMVAABDQxoKDQAAoEMVYZZ8QyIKDckfjUMVH7aXQyoKDTfgskMVH7aXQyoQAAAAAAAAgD8AAAAAAAAAADIHCgIBAhDAPjoMCL3g69cGEICMjZ4C",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "liveness-hard-cut-on-the-way-out",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq8wQKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/co8ECgYKAQEQwD4SDAi+4OvXBhCAjI2eAhpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaaghkEAEaFA2xVo9DFZ+lEEMdAABSQyUAQINDIjwKCg0YDa1DFc+zQkMSCg0tGdRDFaQCRUMaCg3xKs1DFbY/fEMiCg35IrNDFdm0l0MqCg1FvdFDFSFulkMqELhtWz7btm0/uG1bPrhtWz4aWQjIARABGhQNEEmEQxX7xhBDHQAAUkMlAECDQyI8CgoN6ImgQxUXlUJDEgoNPG3MQxUAMkRDGgoNPly/QxXIbnxDIgoNi5GmQxWQ3ZdDKgoNZAjJQxX0+JZDGlkIrAIQARoUDbRWcEMV3NsQQx0AAFJDJQBAg0MiPAoKDYkAlEMV/65CQxIKDQr0wkMVbYNDQxoKDd0RsEMVT4x8QyIKDVu0mUMV/92XQyoKDfidvkMVSmiXQxprCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAyBgoBARDAPjoLCL7g69cGEIDC1y8=",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "liveness-hard-cut-on-the-way-back",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq8wQKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/co8ECgYKAQEQwD4SDAi+4OvXBhCAjI2eAhpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaWAhkEAEaFA20VnBDFdzbEEMdAABSQyUAQINDIjwKCg2JAJRDFf+uQkMSCg0K9MJDFW2DQ0MaCg3dEbBDFU+MfEMiCg1btJlDFf/dl0MqCg34nb5DFUpol0MaWQjIARABGhQNEEmEQxX7xhBDHQAAUkMlAECDQyI8CgoN6ImgQxUXlUJDEgoNPG3MQxUAMkRDGgoNPly/QxXIbnxDIgoNi5GmQxWQ3ZdDKgoNZAjJQxX0+JZDGmsIrAIQARoUDbFWj0MVn6UQQx0AAFJDJQBAg0MiPAoKDRgNrUMVz7NCQxIKDS0Z1EMVpAJFQxoKDfEqzUMVtj98QyIKDfkis0MV2bSXQyoKDUW90UMVIW6WQyoQuG1bPtu2bT+4bVs+uG1bPhprCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAyBgoBARDAPjoLCL7g69cGEIDC1y8=",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "liveness-hard-cut-in-the-second-turn-only",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIqlwcKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/crMGCgcKAgECEMA+EgwIvuDr1wYQgMaGjwEaaBABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDKhAAAAAAAACAPwAAAAAAAAAAGlgIZBABGhQN56h8QxUU0xBDHQAAUkMlAECDQyI8CgoN7DyaQxX8mkJDEgoN2eXHQxXb1UNDGgoN6du3QxXif3xDIgoNJiOgQxXf4pdDKgoNbQTEQxV3NJdDGmsIyAEQARoUDbFWj0MVn6UQQx0AAFJDJQBAg0MiPAoKDRgNrUMVz7NCQxIKDS0Z1EMVpAJFQxoKDfEqzUMVtj98QyIKDfkis0MV2bSXQyoKDUW90UMVIW6WQyoQuG1bPtu2bT+4bVs+uG1bPhpZCKwCEAEaFA3nqHxDFRTTEEMdAABSQyUAQINDIjwKCg3sPJpDFfyaQkMSCg3Z5cdDFdvVQ0MaCg3p27dDFeJ/fEMiCg0mI6BDFd/il0MqCg1tBMRDFXc0l0MaWQiQAxABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDGmsI9AMQARoUDZ9SD0MVn6UQQx0AAFJDJQBAg0MiPAoKDabNV0MVpAJFQxIKDejykkMVz7NCQxoKDR+qZUMVtj98QyIKDXWFXEMVIW6WQyoKDQfdjEMV2bSXQyoQuG1bPtu2bT+4bVs+uG1bPhpZCNgEEAEaFA0ZVzFDFRTTEEMdAABSQyUAQINDIjwKCg1ONHBDFdvVQ0MSCg0Uw6VDFfyaQkMaCg0XJIhDFeJ/fEMiCg0n93dDFXc0l0MqCg3a3J9DFd/il0Maawi8BRABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDKhAAAAAAAACAPwAAAAAAAAAAMgcKAgECEMA+OgwIveDr1wYQgJC8/QI=",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "liveness-hard-cut-after-a-movement-that-is-no-turn",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq4AUKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/cvwECgYKAQEQwD4SDAi+4OvXBhCAyrXuARpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaaghkEAEaFA20VnBDFdzbEEMdAABSQyUAQINDIjwKCg2JAJRDFf+uQkMSCg0K9MJDFW2DQ0MaCg3dEbBDFU+MfEMiCg1btJlDFf/dl0MqCg34nb5DFUpol0MqEHPqtz1f4nw/c+q3PXPqtz0aWQjIARABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDGmsIrAIQARoUDbFWj0MVn6UQQx0AAFJDJQBAg0MiPAoKDRgNrUMVz7NCQxIKDS0Z1EMVpAJFQxoKDfEqzUMVtj98QyIKDfkis0MV2bSXQyoKDUW90UMVIW6WQyoQuG1bPtu2bT+4bVs+uG1bPhpZCJADEAEaFA3nqHxDFRTTEEMdAABSQyUAQINDIjwKCg3sPJpDFfyaQkMSCg3Z5cdDFdvVQ0MaCg3p27dDFeJ/fEMiCg0mI6BDFd/il0MqCg1tBMRDFXc0l0Maawj0AxABGhQNAABXQxX54hBDHQAAUkMlAECDQyI8CgoNAACIQxUAAENDEgoNAAC4QxUAAENDGgoNAACgQxVhlnxDIgoNyR+NQxUftpdDKgoNN+CyQxUftpdDKhAAAAAAAACAPwAAAAAAAAAAMgYKAQEQwD46Bgi+4OvXBg==",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "liveness-hard-cut-to-a-barely-turned-photo",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIqmAQKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/crQDCgYKAQEQwD4SDAi+4OvXBhCAzuTNAhpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaaghkEAEaFA2P7oFDFTXMEEMdAABSQyUAQINDIjwKCg3hA55DFb6VQkMSCg3lqspDFQwMREMaCg1kZrxDFSt2fEMiCg07AKRDFejgl0MqCg1lE8dDFaERl0MqEGcFFz6+gXc/ZwUXPmcFFz4aWQjIARABGhQNj+6BQxU1zBBDHQAAUkMlAECDQyI8CgoN4QOeQxW+lUJDEgoN5arKQxUMDERDGgoNZGa8QxUrdnxDIgoNOwCkQxXo4JdDKgoNZRPHQxWhEZdDGmsIrAIQARoUDQAAV0MV+eIQQx0AAFJDJQBAg0MiPAoKDQAAiEMVAABDQxIKDQAAuEMVAABDQxoKDQAAoEMVYZZ8QyIKDckfjUMVH7aXQyoKDTfgskMVH7aXQyoQAAAAAAAAgD8AAAAAAAAAADIGCgEBEMA+OgsIvuDr1wYQgISvXw==",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "liveness-one-step-just-too-large",
+   "steps": [
+    {
+     "now": "2026-11-16T12:00:00+00:00",
+     "request_base64": "CgVyZXEtMRIGZG9vci0xGAIq8wQKB2ZyYW1lLTESBgi/4OvXBiIGZG9vci0xKAE6EAAAAAAAAIA/AAAAAAAAAABCCXRveV9tb2RlbEoBMVIHdG95X2RldFoUDQAA8EIVAADwQh0AACBCJQAADENgAm0zM3M/co8ECgYKAQEQwD4SDAi+4OvXBhCAjI2eAhpoEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAaWAhkEAEaFA1D3IhDFQm7EEMdAABSQyUAQINDIjwKCg0LlKVDFZyaQkMSCg3Buc9DFeuBREMaCg28GMVDFepdfEMiCg3VqatDFQfSl0MqCg3vvMxDFVjElkMaawjIARABGhQNsVaPQxWfpRBDHQAAUkMlAECDQyI8CgoNGA2tQxXPs0JDEgoNLRnUQxWkAkVDGgoN8SrNQxW2P3xDIgoN+SKzQxXZtJdDKgoNRb3RQxUhbpZDKhC4bVs+27ZtP7htWz64bVs+GlkIrAIQARoUDeeofEMVFNMQQx0AAFJDJQBAg0MiPAoKDew8mkMV/JpCQxIKDdnlx0MV29VDQxoKDenbt0MV4n98QyIKDSYjoEMV3+KXQyoKDW0ExEMVdzSXQxprCJADEAEaFA0AAFdDFfniEEMdAABSQyUAQINDIjwKCg0AAIhDFQAAQ0MSCg0AALhDFQAAQ0MaCg0AAKBDFWGWfEMiCg3JH41DFR+2l0MqCg034LJDFR+2l0MqEAAAAAAAAIA/AAAAAAAAAAAyBgoBARDAPjoLCL7g69cGEIDC1y8=",
+     "decision": {
+      "granted": false,
+      "reason": "LIVENESS_FAILED",
+      "request_id": "req-1",
+      "station_id": "door-1",
+      "requested_level": 2,
+      "claimed_user_id": null,
+      "matched_user_id": "",
+      "effective_level": null,
+      "score": null,
+      "threshold": null,
+      "metric": null,
+      "decided_at": "2026-11-16T12:00:00+00:00",
+      "policy_version": "policy p.1; thresholds t.1",
+      "model_id": "toy_model",
+      "model_version": "1",
+      "detector_id": "toy_det",
+      "detail": "a turn is not gradual"
+     },
+     "lockouts": [
+      {
+       "station_id": "door-1",
+       "user_id": "*",
+       "failures": [
+        "2026-11-16T12:00:00+00:00"
+       ],
+       "strikes": 0,
+       "locked_until": null
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "liveness-flat-print-turned",
    "steps": [
     {
@@ -4348,6 +4709,7 @@
      "max_frontal_parallax": 0.12,
      "max_return_shift": 0.08,
      "min_turn_shift": 0.15,
+     "max_step_share": 0.75,
      "peak_tolerance": 0.03,
      "min_key_frame_similarity": 0.363
     },
@@ -4444,6 +4806,7 @@
      "max_frontal_parallax": 0.12,
      "max_return_shift": 0.08,
      "min_turn_shift": 0.15,
+     "max_step_share": 0.75,
      "peak_tolerance": 0.03,
      "min_key_frame_similarity": 0.363
     },
@@ -4540,6 +4903,7 @@
      "max_frontal_parallax": 0.12,
      "max_return_shift": 0.08,
      "min_turn_shift": 0.15,
+     "max_step_share": 0.75,
      "peak_tolerance": 0.03,
      "min_key_frame_similarity": 0.363
     },
@@ -4636,6 +5000,7 @@
      "max_frontal_parallax": 0.12,
      "max_return_shift": 0.08,
      "min_turn_shift": 0.15,
+     "max_step_share": 0.75,
      "peak_tolerance": 0.03,
      "min_key_frame_similarity": 0.363
     },
