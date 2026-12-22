@@ -2,7 +2,7 @@
 
 Higher levels may never be more permissive than lower ones: thresholds must be
 at least as strict (in the direction of each technique's metric), the 1:N
-margin may not shrink, and liveness may not go from required to optional.
+margin may not shrink, and the liveness requirement may not get weaker.
 """
 
 from enum import IntEnum, StrEnum
@@ -31,8 +31,17 @@ class Level(IntEnum):
 
 
 class LivenessRequirement(StrEnum):
+    """What a level asks of liveness, declared from the weakest to the strongest."""
+
     OPTIONAL = "optional"
+    # The head-turn challenge, scored by the core.
     REQUIRED = "required"
+    # The challenge and a second factor. No method provides one yet, so it always denies.
+    REQUIRED_WITH_SECOND_FACTOR = "required_with_second_factor"
+
+    @property
+    def strength(self) -> int:
+        return list(LivenessRequirement).index(self)
 
 
 class LevelPolicy(StrictModel):
@@ -59,12 +68,10 @@ class LevelsPolicy(StrictModel):
         for (low, low_policy), (high, high_policy) in pairwise(ordered):
             if high_policy.min_margin < low_policy.min_margin:
                 raise ValueError(f"{high.key} min_margin is smaller than {low.key} min_margin")
-            if (
-                low_policy.liveness is LivenessRequirement.REQUIRED
-                and high_policy.liveness is LivenessRequirement.OPTIONAL
-            ):
+            if high_policy.liveness.strength < low_policy.liveness.strength:
                 raise ValueError(
-                    f"{high.key} makes liveness optional although {low.key} requires it"
+                    f"{high.key} liveness {high_policy.liveness} is weaker than "
+                    f"{low.key} liveness {low_policy.liveness}"
                 )
         return self
 
@@ -95,8 +102,48 @@ class QualityPolicy(StrictModel):
         return self
 
 
+class CheckStatus(StrEnum):
+    CALIBRATED = "calibrated"
+    # Never measured: the check denies whatever it is shown.
+    UNCALIBRATED = "uncalibrated"
+
+
 class LivenessPolicy(StrictModel):
-    min_score: float = Field(gt=0, le=1)
+    """Limits of the head-turn challenge (ADR 0013).
+
+    Parallax is the position of the nose along the eye line, in eye distances:
+    about 0 on a frontal face, positive towards the subject's own left eye. A
+    shift is its change since the first frame.
+    """
+
+    status: CheckStatus
+    # Longest capture, also when the issued challenge allows more.
+    max_duration_ms: int = Field(gt=0, le=60_000)
+    max_frame_gap_ms: int = Field(gt=0)
+    # Largest change of the face box (centre or size) between consecutive frames,
+    # as a fraction of its shorter side.
+    max_movement: float = Field(gt=0, le=1)
+    # Shortest usable distance between the eyes, and from the eyes to the mouth.
+    min_landmark_span_px: float = Field(gt=0, allow_inf_nan=False)
+    # Sine of the angle between those two axes; near 0 the face is degenerate.
+    min_axis_sine: float = Field(gt=0, le=1)
+    # Largest parallax of the first and the last frame.
+    max_frontal_parallax: float = Field(gt=0, le=1)
+    # A turn starts at min_turn_shift and is over at max_return_shift.
+    max_return_shift: float = Field(gt=0, le=1)
+    min_turn_shift: float = Field(gt=0, le=1)
+    # How far below the furthest frame of a turn its key frame may be.
+    peak_tolerance: float = Field(ge=0, le=1)
+    # Cosine similarity between every key frame and the last one.
+    min_key_frame_similarity: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def _check_limits(self) -> Self:
+        if self.max_frame_gap_ms > self.max_duration_ms:
+            raise ValueError("max_frame_gap_ms must not exceed max_duration_ms")
+        if self.max_return_shift >= self.min_turn_shift:
+            raise ValueError("max_return_shift must be below min_turn_shift")
+        return self
 
 
 class LockoutPolicy(StrictModel):

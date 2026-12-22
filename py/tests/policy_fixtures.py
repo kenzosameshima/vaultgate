@@ -11,6 +11,22 @@ from vaultgate.policy.engine import PolicyEngine
 from vaultgate.policy.gallery import EnrolledUser, InMemoryGallery
 from vaultgate.v1 import auth_pb2, evidence_pb2
 
+# Test-only: a calibrated challenge, and level 3 with the requirement of level 2 so
+# that grants by 1:1 verification stay testable. The shipped policy has neither.
+LIVENESS = {
+    "status": "calibrated",
+    "max_duration_ms": 6000,
+    "max_frame_gap_ms": 250,
+    "max_movement": 0.35,
+    "min_landmark_span_px": 10,
+    "min_axis_sine": 0.5,
+    "max_frontal_parallax": 0.12,
+    "max_return_shift": 0.08,
+    "min_turn_shift": 0.15,
+    "peak_tolerance": 0.03,
+    "min_key_frame_similarity": 0.363,
+}
+
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 TOY = ("toy_model", "toy_det")
 DIST = ("dist_model", "toy_det")
@@ -88,7 +104,7 @@ POLICY = PolicyConfig.model_validate(
             "max_abs_roll_deg": 20,
             "require_pose": True,
         },
-        "liveness": {"min_score": 0.8},
+        "liveness": LIVENESS,
         "levels": {
             "general": {"operating_point": "low", "min_margin": 0.02, "liveness": "optional"},
             "director": {"operating_point": "mid", "min_margin": 0.05, "liveness": "required"},
@@ -101,6 +117,22 @@ POLICY = PolicyConfig.model_validate(
             "backoff_factor": 2,
             "max_lockout_s": 3600,
             "anonymous_max_failures": 5,
+        },
+    }
+)
+
+# The toy policy as it ships: nobody has calibrated the challenge.
+UNCALIBRATED = PolicyConfig.model_validate(
+    {**POLICY.model_dump(mode="json"), "liveness": {**LIVENESS, "status": "uncalibrated"}}
+)
+_LEVELS = POLICY.model_dump(mode="json")["levels"]
+# A calibrated challenge, with level 3 asking for the second factor that does not exist.
+SECOND_FACTOR = PolicyConfig.model_validate(
+    {
+        **POLICY.model_dump(mode="json"),
+        "levels": {
+            **_LEVELS,
+            "minister": {**_LEVELS["minister"], "liveness": "required_with_second_factor"},
         },
     }
 )
@@ -120,6 +152,7 @@ def evidence(
             sharpness=120, brightness=120, contrast=40, face_size_px=140,
             yaw_deg=0, pitch_deg=0, roll_deg=0,
         ),
+        # Self-reported: it never establishes liveness, at any level.
         liveness_method=evidence_pb2.LIVENESS_METHOD_BLINK,
         liveness_score=0.95,
     )  # fmt: skip
@@ -152,5 +185,7 @@ def request(
     return message
 
 
-def engine(clock: Callable[[], datetime] = lambda: NOW, **kwargs: object) -> PolicyEngine:
-    return PolicyEngine(POLICY, THRESHOLDS, clock=clock, **kwargs)  # type: ignore[arg-type]
+def engine(
+    clock: Callable[[], datetime] = lambda: NOW, policy: PolicyConfig = POLICY, **kwargs: object
+) -> PolicyEngine:
+    return PolicyEngine(policy, THRESHOLDS, clock=clock, **kwargs)  # type: ignore[arg-type]

@@ -66,14 +66,17 @@ impl Level {
     }
 }
 
-/// Whether a level requires liveness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+/// What a level asks of liveness, ordered from the weakest to the strongest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LivenessRequirement {
     /// Liveness is not checked.
     Optional,
-    /// Liveness must be established.
+    /// The head-turn challenge, scored by the core.
     Required,
+    /// The challenge and a second factor. No method provides one yet, so it always
+    /// denies.
+    RequiredWithSecondFactor,
 }
 
 /// Policy of one access level.
@@ -147,12 +150,83 @@ fn yes() -> bool {
     true
 }
 
-/// Liveness threshold.
+/// Whether a check was measured well enough to be relied on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    /// Measured on real captures and attacks.
+    Calibrated,
+    /// Never measured: the check denies whatever it is shown.
+    Uncalibrated,
+}
+
+/// Limits of the head-turn challenge (ADR 0013).
+///
+/// Parallax is the position of the nose along the eye line, in eye distances; a
+/// shift is its change since the first frame.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LivenessPolicy {
-    /// Minimum liveness score, in (0, 1].
-    pub min_score: f64,
+    /// `uncalibrated` denies whatever the trace shows.
+    pub status: CheckStatus,
+    /// Longest capture, also when the issued challenge allows more.
+    pub max_duration_ms: u32,
+    /// Longest time between consecutive frames.
+    pub max_frame_gap_ms: u32,
+    /// Largest change of the face box (centre or size) between consecutive frames,
+    /// as a fraction of its shorter side.
+    pub max_movement: f64,
+    /// Shortest usable distance between the eyes, and from the eyes to the mouth.
+    pub min_landmark_span_px: f64,
+    /// Sine of the angle between those two axes; near 0 the face is degenerate.
+    pub min_axis_sine: f64,
+    /// Largest parallax of the first and the last frame.
+    pub max_frontal_parallax: f64,
+    /// A turn is over at this shift.
+    pub max_return_shift: f64,
+    /// A turn starts at this shift.
+    pub min_turn_shift: f64,
+    /// How far below the furthest frame of a turn its key frame may be.
+    pub peak_tolerance: f64,
+    /// Cosine similarity between every key frame and the last one.
+    pub min_key_frame_similarity: f64,
+}
+
+impl LivenessPolicy {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if !(1..=60_000).contains(&self.max_duration_ms) {
+            return Err(invalid("liveness: max_duration_ms must be in 1..=60000"));
+        }
+        if !(1..=self.max_duration_ms).contains(&self.max_frame_gap_ms) {
+            return Err(invalid(
+                "liveness: max_frame_gap_ms must be positive and not exceed max_duration_ms",
+            ));
+        }
+        if !(self.min_landmark_span_px.is_finite() && self.min_landmark_span_px > 0.0) {
+            return Err(invalid("liveness: min_landmark_span_px must be positive"));
+        }
+        for (name, value) in [
+            ("max_movement", self.max_movement),
+            ("min_axis_sine", self.min_axis_sine),
+            ("max_frontal_parallax", self.max_frontal_parallax),
+            ("max_return_shift", self.max_return_shift),
+            ("min_turn_shift", self.min_turn_shift),
+            ("min_key_frame_similarity", self.min_key_frame_similarity),
+        ] {
+            if !(value > 0.0 && value <= 1.0) {
+                return Err(invalid(format!("liveness: {name} must be in (0, 1]")));
+            }
+        }
+        if !(0.0..=1.0).contains(&self.peak_tolerance) {
+            return Err(invalid("liveness: peak_tolerance must be in [0, 1]"));
+        }
+        if self.max_return_shift >= self.min_turn_shift {
+            return Err(invalid(
+                "liveness: max_return_shift must be below min_turn_shift",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Lockout after repeated failures.
@@ -206,6 +280,7 @@ impl PolicyConfig {
         if self.lockout.base_lockout_s > self.lockout.max_lockout_s {
             return Err(invalid("base_lockout_s must not exceed max_lockout_s"));
         }
+        self.liveness.validate()?;
         for pair in Level::ALL.windows(2) {
             let (low, high) = (pair[0], pair[1]);
             let (lp, hp) = (self.levels.for_level(low), self.levels.for_level(high));
@@ -216,11 +291,9 @@ impl PolicyConfig {
                     low.key()
                 )));
             }
-            if lp.liveness == LivenessRequirement::Required
-                && hp.liveness == LivenessRequirement::Optional
-            {
+            if hp.liveness < lp.liveness {
                 return Err(invalid(format!(
-                    "{} makes liveness optional although {} requires it",
+                    "{} liveness is weaker than {} liveness",
                     high.key(),
                     low.key()
                 )));
@@ -445,7 +518,9 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{PolicyConfig, ThresholdsConfig, check_level_coherence};
+    use super::{
+        CheckStatus, LivenessRequirement, PolicyConfig, ThresholdsConfig, check_level_coherence,
+    };
 
     fn policy(director_point: &str, director_liveness: &str) -> Value {
         let level = |point: &str, liveness: &str| json!({"operating_point": point, "min_margin": 0.05, "liveness": liveness});
@@ -455,7 +530,11 @@ mod tests {
             "quality": {"min_sharpness": 30, "min_brightness": 40, "max_brightness": 220,
                         "min_contrast": 10, "min_face_px": 80, "max_abs_yaw_deg": 30,
                         "max_abs_pitch_deg": 25, "max_abs_roll_deg": 20},
-            "liveness": {"min_score": 0.8},
+            "liveness": {"status": "calibrated", "max_duration_ms": 6000, "max_frame_gap_ms": 250,
+                         "max_movement": 0.35, "min_landmark_span_px": 10, "min_axis_sine": 0.5,
+                         "max_frontal_parallax": 0.12, "max_return_shift": 0.08,
+                         "min_turn_shift": 0.15, "peak_tolerance": 0.03,
+                         "min_key_frame_similarity": 0.363},
             "levels": {"general": level("low", "required"),
                        "director": level(director_point, director_liveness),
                        "minister": level("high", "required")},
@@ -494,9 +573,41 @@ mod tests {
     }
 
     #[test]
-    fn optional_liveness_above_a_required_level_is_refused() {
-        let policy: PolicyConfig = serde_json::from_value(policy("mid", "optional")).unwrap();
-        assert!(policy.validate().is_err());
+    fn weaker_liveness_at_a_higher_level_is_refused() {
+        // General and minister are `required`: weaker than them, then stronger than minister.
+        for director in ["optional", "required_with_second_factor"] {
+            let policy: PolicyConfig = serde_json::from_value(policy("mid", director)).unwrap();
+            assert!(policy.validate().is_err(), "{director}");
+        }
+        let mut stronger = policy("mid", "required");
+        stronger["levels"]["minister"]["liveness"] = json!("required_with_second_factor");
+        let policy: PolicyConfig = serde_json::from_value(stronger).unwrap();
+        policy.validate().unwrap();
+    }
+
+    #[test]
+    fn liveness_limits_out_of_range_are_refused() {
+        for (key, value) in [
+            ("max_duration_ms", json!(0)),
+            ("max_duration_ms", json!(200)),
+            ("max_frame_gap_ms", json!(0)),
+            ("max_movement", json!(0)),
+            ("min_landmark_span_px", json!(0)),
+            ("min_axis_sine", json!(0)),
+            ("max_frontal_parallax", json!(-1)),
+            ("min_turn_shift", json!(1.5)),
+            ("min_turn_shift", json!(0.08)),
+            ("peak_tolerance", json!(1.5)),
+            ("min_key_frame_similarity", json!(0)),
+        ] {
+            let mut value_with = policy("mid", "required");
+            value_with["liveness"][key] = value.clone();
+            let policy: PolicyConfig = serde_json::from_value(value_with).unwrap();
+            assert!(policy.validate().is_err(), "{key} = {value}");
+        }
+        let mut nan: PolicyConfig = serde_json::from_value(policy("mid", "required")).unwrap();
+        nan.liveness.max_movement = f64::NAN;
+        assert!(nan.validate().is_err());
     }
 
     #[test]
@@ -511,6 +622,11 @@ mod tests {
         let thresholds = super::load_thresholds(&config.join("thresholds.yaml")).unwrap();
         check_level_coherence(&policy, &thresholds).unwrap();
         assert_eq!(policy.levels.minister.operating_point, "reference");
+        assert_eq!(policy.liveness.status, CheckStatus::Uncalibrated);
+        assert_eq!(
+            policy.levels.minister.liveness,
+            LivenessRequirement::RequiredWithSecondFactor
+        );
     }
 
     #[test]

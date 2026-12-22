@@ -9,12 +9,13 @@
 
 use std::collections::BTreeMap;
 
-use vaultgate_proto::v1::{AuthRequest, LivenessMethod, QualityMetrics, VisionEvidence};
+use vaultgate_proto::v1::{AuthRequest, QualityMetrics, VisionEvidence};
 
 use crate::config::{
     CalibrationStatus, ConfigError, Level, LevelPolicy, LivenessRequirement, PolicyConfig,
     QualityPolicy, ThresholdsConfig, check_level_coherence,
 };
+use crate::liveness::challenge_problem;
 use crate::lockout::{ANONYMOUS, LockoutKey, Lockouts, Micros};
 use crate::matching::{Direction, Metric, accepts, rank, verify};
 
@@ -63,6 +64,15 @@ impl Reason {
         matches!(
             self,
             Reason::NoMatch | Reason::LivenessFailed | Reason::LevelDenied | Reason::StaleEvidence
+        )
+    }
+
+    /// Capture problems, which do not count, unless a liveness challenge was issued:
+    /// then they are a failure to meet it, or the challenge could be retried freely.
+    fn is_capture_problem(self) -> bool {
+        matches!(
+            self,
+            Reason::NoFace | Reason::MultipleFaces | Reason::LowQuality
         )
     }
 }
@@ -363,8 +373,14 @@ impl PolicyEngine {
         request: &AuthRequest,
         lockouts: &Lockouts,
         now: Micros,
-        found: Outcome,
+        mut found: Outcome,
     ) -> (Decision, Lockouts) {
+        if let Some(reason) = found.reason.filter(|r| r.is_capture_problem())
+            && request.issued_challenge.is_some()
+        {
+            let detail = format!("{} after the challenge: {}", reason.name(), found.detail);
+            found = outcome(Reason::LivenessFailed, detail);
+        }
         let decision = self.build(request, now, found);
         let next = self.next_lockouts(&decision, lockouts, now);
         (decision, next)
@@ -395,7 +411,7 @@ impl PolicyEngine {
         let probe = single_face_embedding(evidence)?;
         self.quality_gate(evidence)?;
         let level_policy = self.policy.levels.for_level(level);
-        self.liveness_gate(evidence, level_policy)?;
+        self.liveness_gate(request, level_policy)?;
         let (metric, threshold) = self.calibration(evidence, level_policy)?;
         let key = (evidence.model_id.clone(), evidence.detector_id.clone());
 
@@ -460,22 +476,21 @@ impl PolicyEngine {
         }
     }
 
-    fn liveness_gate(&self, evidence: &VisionEvidence, level: &LevelPolicy) -> Result<(), Stop> {
-        if level.liveness == LivenessRequirement::Optional {
-            return Ok(());
+    /// Liveness comes only from a trace scored here, never from a reported score.
+    fn liveness_gate(&self, request: &AuthRequest, level: &LevelPolicy) -> Result<(), Stop> {
+        if request.issued_challenge.is_some() {
+            // Once issued it must be met, at any level.
+            let skew = self.policy.evidence.max_future_skew_s;
+            if let Some(problem) = challenge_problem(request, &self.policy.liveness, skew) {
+                return deny(Reason::LivenessFailed, problem);
+            }
+        } else if level.liveness != LivenessRequirement::Optional {
+            return deny(Reason::LivenessFailed, "no liveness challenge was issued");
         }
-        let method = LivenessMethod::try_from(evidence.liveness_method).ok();
-        let score = evidence.liveness_score;
-        let live = matches!(
-            method,
-            Some(LivenessMethod::Blink | LivenessMethod::ActiveChallenge)
-        ) && score.is_finite()
-            && f64::from(score) >= self.policy.liveness.min_score;
-        if live {
-            Ok(())
-        } else {
-            deny(Reason::LivenessFailed, "liveness not established")
+        if level.liveness == LivenessRequirement::RequiredWithSecondFactor {
+            return deny(Reason::LivenessFailed, "the level needs a second factor");
         }
+        Ok(())
     }
 
     fn calibration(

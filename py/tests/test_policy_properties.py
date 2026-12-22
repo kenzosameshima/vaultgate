@@ -5,22 +5,37 @@
 2. Any exception raised by a collaborator (clock, gallery, matcher) is a denial
    with reason INTERNAL_ERROR, and leaves the lockout state unchanged.
 3. Decisions are deterministic.
+4. A level that requires liveness is granted only to a valid trace of the issued
+   challenge, and never while the challenge is uncalibrated.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import numpy as np
 from hypothesis import event, given
 from hypothesis import strategies as st
 
-from policy_fixtures import NOW, POLICY, TOY, engine, evidence, request, unit
+from liveness_fixtures import LEFT, PRINT, RIGHT, Capture, path
+from policy_fixtures import (
+    GALLERY,
+    MINISTER_FACE,
+    NOW,
+    POLICY,
+    TOY,
+    UNCALIBRATED,
+    engine,
+    evidence,
+    request,
+    unit,
+)
 from vaultgate.pipeline.classification import MATCHERS, Matcher, Metric, Score
 from vaultgate.pipeline.types import Embedding
 from vaultgate.policy.config import Level
 from vaultgate.policy.decision import Reason
 from vaultgate.policy.gallery import EnrolledUser, InMemoryGallery
+from vaultgate.policy.liveness import challenge_problem
 from vaultgate.policy.lockout import ANONYMOUS, LockoutKey, Lockouts
 from vaultgate.v1 import auth_pb2, evidence_pb2
 
@@ -60,6 +75,30 @@ class Scenario:
     @property
     def gallery(self) -> InMemoryGallery:
         return InMemoryGallery(self.users.values())
+
+
+FLIP: dict[int, int] = {LEFT: RIGHT, RIGHT: LEFT}
+
+
+def perform(
+    kind: str, turns: Sequence[int], face: np.ndarray, req: auth_pb2.AuthRequest, now: datetime
+) -> None:
+    """Add to ``req`` an issued challenge and what happened after it."""
+    if kind == "not issued":
+        return
+    asked = [FLIP[turns[0]], *turns[1:]] if kind == "wrong turn" else turns
+    points = {"points": PRINT, "yaws": path(turns, peak_deg=50)} if kind == "print" else {}
+    done = Capture(turns, asked=asked, face=face, now=now, **points).request()  # type: ignore[arg-type]
+    req.issued_challenge.CopyFrom(done.issued_challenge)
+    req.challenge_issued_at.CopyFrom(done.challenge_issued_at)
+    trace = done.evidence.liveness_trace
+    if kind == "replay":
+        req.challenge_issued_at.FromDatetime(now)
+    elif kind == "swap":
+        del trace.frames[0].embedding[:]
+        trace.frames[0].embedding.extend((-face).tolist())
+    if kind != "no trace":
+        req.evidence.liveness_trace.CopyFrom(trace)
 
 
 @st.composite
@@ -111,6 +150,11 @@ def scenarios(draw: st.DrawFn) -> Scenario:
     )
     level = draw(st.sampled_from([1, 2, 3, 1, 2, 3, 1, 2, 3, 0, 4, -1]))
     req = request(level, ev, claim=claim, station=station)
+    kind = draw(mostly("live", "not issued", "wrong turn", "print", "replay", "swap", "no trace"))
+    turns = draw(st.lists(st.sampled_from([LEFT, RIGHT]), min_size=1, max_size=3))
+    if face.size == 0:  # nothing to embed in the key frames
+        kind = "not issued"
+    perform(kind, turns, face, req, NOW - timedelta(seconds=age) + timedelta(seconds=1))
 
     lockouts = Lockouts()
     keys = st.tuples(st.sampled_from(["door-1", "door-2"]), st.sampled_from([*USERS, ANONYMOUS]))
@@ -233,3 +277,68 @@ def test_decisions_are_deterministic(scenario: Scenario) -> None:
     first = policy_engine.decide(scenario.request, scenario.gallery, scenario.lockouts)
     second = policy_engine.decide(scenario.request, scenario.gallery, scenario.lockouts)
     assert first == second
+
+
+# --- 4. liveness ---------------------------------------------------------------------
+
+
+KINDS = ["live", "not issued", "wrong turn", "print", "replay", "swap", "no trace"]
+
+
+@st.composite
+def liveness_attempts(draw: st.DrawFn) -> tuple[str, auth_pb2.AuthRequest]:
+    """The enrolled minister at a level that requires liveness: only that can fail."""
+    kind = draw(st.sampled_from(KINDS))
+    turns = draw(st.lists(st.sampled_from([LEFT, RIGHT]), min_size=1, max_size=3))
+    method = draw(st.sampled_from(LIVENESS))
+    score = draw(st.sampled_from([0.0, 1.0, float("nan")]))
+    ev = evidence(MINISTER_FACE, liveness_method=method, liveness_score=score)
+    req = request(draw(st.sampled_from([2, 3])), ev, claim="minister")
+    perform(kind, turns, MINISTER_FACE, req, NOW)
+    return kind, req
+
+
+@given(liveness_attempts())
+def test_a_level_that_requires_liveness_opens_only_to_a_valid_trace(
+    attempt: tuple[str, auth_pb2.AuthRequest],
+) -> None:
+    kind, req = attempt
+    decision, _ = engine().decide(req, GALLERY, Lockouts())
+    assert decision.reason is (Reason.GRANTED if kind == "live" else Reason.LIVENESS_FAILED)
+
+
+@given(liveness_attempts())
+def test_an_uncalibrated_challenge_never_opens_a_level_that_requires_it(
+    attempt: tuple[str, auth_pb2.AuthRequest],
+) -> None:
+    decision, _ = engine(policy=UNCALIBRATED).decide(attempt[1], GALLERY, Lockouts())
+    assert decision.reason is Reason.LIVENESS_FAILED
+
+
+any_float = st.floats(width=32)
+timestamps = st.tuples(st.integers(-(2**63), 2**63 - 1), st.integers(-(2**31), 2**31 - 1))
+
+
+@given(
+    n=st.integers(0, 14),
+    values=st.lists(any_float, min_size=14, max_size=14),
+    embedding=st.lists(any_float, max_size=5),
+    started_at=st.none() | timestamps,
+)
+def test_garbage_in_a_trace_is_a_failed_challenge_not_an_error(
+    n: int, values: list[float], embedding: list[float], started_at: tuple[int, int] | None
+) -> None:
+    req = Capture().request()
+    trace = req.evidence.liveness_trace
+    if started_at is not None:
+        trace.started_at.seconds, trace.started_at.nanos = started_at
+    frame, spare = trace.frames[n], iter(values)
+    for name in ("right_eye", "left_eye", "nose", "right_mouth", "left_mouth"):
+        point = getattr(frame.landmarks, name)
+        point.x, point.y = next(spare), next(spare)
+    box = frame.bbox
+    box.x, box.y, box.width, box.height = spare
+    del frame.embedding[:]
+    frame.embedding.extend(embedding)
+    problem = challenge_problem(req, POLICY.liveness, 1.0)
+    assert problem
