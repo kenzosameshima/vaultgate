@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use vaultgate_core::access::{AccessController, Capture, load_lockouts};
 use vaultgate_core::config::{Level, PolicyConfig, ThresholdsConfig};
 use vaultgate_core::engine::{PolicyEngine, Reason};
-use vaultgate_core::issuing::{ChallengeOrder, draw, prompt};
+use vaultgate_core::issuing::{ChallengeOrder, Language, draw, prompt};
 use vaultgate_core::lockout::{LockoutEntry, LockoutKey, Lockouts, Micros, from_iso, to_iso};
 use vaultgate_core::store::{connect, prepare, verify_audit};
 use vaultgate_proto::v1::{
@@ -191,13 +191,18 @@ fn reason_of(value: &Value) -> Reason {
 fn the_prompt_has_the_words_of_the_python_one() {
     let document: Value = serde_json::from_str(CASES).unwrap();
     let prompts = document["prompts"].as_array().unwrap();
-    assert!(prompts.len() >= 2);
+    assert!(prompts.len() >= 4);
     for case in prompts {
+        let language = match case["language"].as_str().unwrap() {
+            "en" => Language::En,
+            "pt" => Language::Pt,
+            other => panic!("unknown language {other}"),
+        };
         let challenge = LivenessChallenge {
             turns: serde_json::from_value(case["turns"].clone()).unwrap(),
             max_duration_ms: serde_json::from_value(case["max_duration_ms"].clone()).unwrap(),
         };
-        assert_eq!(prompt(&challenge), case["text"].as_str().unwrap());
+        assert_eq!(prompt(&challenge, language), case["text"].as_str().unwrap());
     }
 }
 

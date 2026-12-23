@@ -1,7 +1,7 @@
 //! `vaultgate-core`: the Rust decision core's command line.
 //!
 //! ```text
-//! vaultgate-core authenticate --station door-1 --level general [--claim USER]
+//! vaultgate-core authenticate --station door-1 --level general [--claim USER] [--language pt]
 //! vaultgate-core audit verify
 //! ```
 //!
@@ -21,7 +21,7 @@ use vaultgate_core::access::AccessController;
 use vaultgate_core::canonical::hex;
 use vaultgate_core::config::{Level, load_policy, load_thresholds};
 use vaultgate_core::engine::PolicyEngine;
-use vaultgate_core::issuing::prompt;
+use vaultgate_core::issuing::{Language, prompt};
 use vaultgate_core::lockout::Micros;
 use vaultgate_core::store::{connect, load_key, verify_audit};
 use vaultgate_core::vision::{acquire, loopback_target};
@@ -59,6 +59,9 @@ enum Command {
         /// Vision deadline in seconds; a liveness challenge adds its own duration.
         #[arg(long, default_value_t = 2.0)]
         timeout: f64,
+        /// Language of the liveness instructions.
+        #[arg(long, value_enum, default_value = "en")]
+        language: LanguageArg,
     },
     /// Inspect the audit log.
     Audit {
@@ -86,6 +89,21 @@ impl From<LevelArg> for Level {
             LevelArg::General => Level::General,
             LevelArg::Director => Level::Director,
             LevelArg::Minister => Level::Minister,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LanguageArg {
+    En,
+    Pt,
+}
+
+impl From<LanguageArg> for Language {
+    fn from(language: LanguageArg) -> Self {
+        match language {
+            LanguageArg::En => Language::En,
+            LanguageArg::Pt => Language::Pt,
         }
     }
 }
@@ -146,6 +164,7 @@ fn authenticate(
     claim: Option<&String>,
     vision: &str,
     timeout: f64,
+    language: Language,
 ) -> Result<ExitCode, String> {
     let db = open_db(&cli.db)?;
     let key = load_key(&cli.key).map_err(|e| e.to_string())?;
@@ -169,7 +188,7 @@ fn authenticate(
         request,
         |station, challenge| {
             if let Some(challenge) = challenge {
-                eprintln!("{}", prompt(challenge));
+                eprintln!("{}", prompt(challenge, language));
             }
             runtime.block_on(acquire(address, station, challenge, deadline))
         },
@@ -221,6 +240,7 @@ fn main() -> ExitCode {
             claim,
             vision,
             timeout,
+            language,
         } => authenticate(
             &cli,
             station,
@@ -228,6 +248,7 @@ fn main() -> ExitCode {
             claim.as_ref(),
             vision,
             *timeout,
+            (*language).into(),
         ),
         Command::Audit {
             command: AuditCommand::Verify,

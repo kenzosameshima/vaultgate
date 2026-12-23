@@ -164,9 +164,10 @@ quality gate. Levels 2 and 3 require a second factor besides liveness, and none
 exists yet, so they deny.
 
 When the policy asks for the liveness challenge, `authenticate` shows the head turns
-to make on standard error before the capture starts, and records them in the audit
-log. The shipped policy asks nobody yet: the check is not calibrated, and level 1
-does not require it
+to make on standard error before the capture starts, in English or, with
+`--language pt`, in Portuguese, and records them in the audit log.
+The shipped policy asks nobody yet: the check is not calibrated, and level 1 does not
+require it
 ([ADR 0013](docs/adr/0013-liveness-is-a-head-turn-challenge-scored-by-the-core.md)).
 
 A challenge that is shown and never answered (the capture failed, or the process was

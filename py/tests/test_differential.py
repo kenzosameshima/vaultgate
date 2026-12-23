@@ -29,7 +29,7 @@ import yaml
 from test_cli import ANA, REPO, STRANGER, FaceAtTheDoor, fake_pipeline
 from vaultgate import cli
 from vaultgate.errors import CaptureStoppedError
-from vaultgate.issuing import prompt
+from vaultgate.issuing import Language, prompt
 from vaultgate.pipeline.challenge import Stopped
 from vaultgate.v1 import evidence_pb2
 from vaultgate.vision_service import RunningServer, serve
@@ -115,9 +115,12 @@ def options(home: Path, policy: Path = POLICY) -> list[str]:
     ]  # fmt: skip
 
 
-def attempt_args(level: str, claim: str | None, vision: str, timeout: int = 1) -> list[str]:
+def attempt_args(
+    level: str, claim: str | None, vision: str, timeout: int = 1, language: str | None = None
+) -> list[str]:
+    spoken = ["--language", language] if language else []
     args = ["authenticate", "--station", "door-1", "--level", level, "--vision", vision]
-    args += ["--timeout", str(timeout)]
+    args += ["--timeout", str(timeout), *spoken]
     return args + (["--claim", claim] if claim else [])
 
 
@@ -130,13 +133,13 @@ def events(home: Path) -> list[dict[str, Any]]:
     return [json.loads(text)["event"] for (text,) in rows]
 
 
-def prompt_of(issued: dict[str, Any]) -> str:
+def prompt_of(issued: dict[str, Any], language: Language) -> str:
     """The words shown for an audited challenge."""
     turns = [evidence_pb2.HeadTurn.Value(f"HEAD_TURN_{turn}") for turn in issued["turns"]]
     challenge = evidence_pb2.LivenessChallenge(
         turns=turns, max_duration_ms=issued["max_duration_ms"]
     )
-    return prompt(challenge) + "\n"
+    return prompt(challenge, language) + "\n"
 
 
 def same_event(python: dict[str, Any], rust: dict[str, Any]) -> bool:
@@ -172,13 +175,16 @@ def test_python_and_rust_decide_and_audit_alike(
     # Nobody answers these three, so the fourth is not asked.
     attempts += [("general", "phantom", face, asking) for face in ("none", "none", "none", "ana")]
     for level, claim, face, policy in attempts:
-        args = attempt_args(level, claim, doors[face])
+        language: Language = "pt" if claim == "phantom" else "en"
+        # English is what is shown when no language is given.
+        spoken = None if language == "en" else language
+        args = attempt_args(level, claim, doors[face], language=spoken)
         python_code = cli.main([*options(python_home, policy), *args])
         python = capsys.readouterr()
         rust = subprocess.run(
             [binary, *options(rust_home, policy), *args],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             check=False,
         )
         assert (rust.returncode, rust.stdout) == (python_code, python.out), (args, rust.stderr)
@@ -186,7 +192,7 @@ def test_python_and_rust_decide_and_audit_alike(
             *_, issued, _ = events(home)
             asked = policy is asking and "LOCKED_OUT" not in python.out
             assert (issued["kind"] == "challenge") == asked
-            assert shown == (prompt_of(issued) if asked else ""), args
+            assert shown == (prompt_of(issued, language) if asked else ""), args
 
     python_events, rust_events = events(python_home), events(rust_home)
     challenges = len(ASKED_FACES) - 1 + 3  # the last one of each is locked out
@@ -271,6 +277,7 @@ def test_rust_refuses_usage_and_configuration_errors(tmp_path: Path) -> None:
         ["authenticate", "--station", "door 1", "--level", "general"],
         ["authenticate", "--station", "door-1", "--level", "general", "--claim", "Ana"],
         ["authenticate", "--station", "door-1", "--level", "general"],  # no database
+        ["authenticate", "--station", "door-1", "--level", "general", "--language", "fr"],
         ["audit", "verify"],
     ]
     for args in cases:

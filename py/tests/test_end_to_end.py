@@ -100,7 +100,7 @@ def refuses_a_face_that_does_not_turn(
         issued, decided = events(home)[before:]
         assert (code, out) == (1, f"DENIED LIVENESS_FAILED; audit record {before + 2}\n"), err
         assert (issued["kind"], len(issued["turns"])) == ("challenge", 3), (service, name)
-        assert err == prompt_of(issued)
+        assert err == prompt_of(issued, "en")
         assert issued["request_id"] == decided["request_id"]
         # The service recorded a trace of the challenge that was sent, and nothing else failed.
         assert decided["detail"] == "the turns are not the ones of the challenge", (service, name)

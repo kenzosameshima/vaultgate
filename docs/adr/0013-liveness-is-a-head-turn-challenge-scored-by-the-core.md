@@ -23,7 +23,8 @@ asked, and a level that also needs a second factor denies without a performance.
 gallery is deliberately not consulted: asking only people who are enrolled, or
 cleared for the level, would tell which users exist. Before the capture starts, the
 command line tells the person on standard error to face the camera, turn slowly and
-come back to the front between turns; left and right are their own.
+come back to the front between turns; left and right are their own. The words exist in
+English and Portuguese, chosen with `--language`.
 
 The challenge has an audit record of its own, committed before anyone sees it, with
 the turns and no measurement. The decision that follows has the same request id. A
