@@ -88,7 +88,7 @@ It tests the procedure, not the check. Keep it apart and delete it afterwards:
 ```sh
 uv run python -m vaultgate.evaluation.calibration --store data/calibration-pilot check --service cpp --camera "MODEL OF THE CAMERA"
 uv run python -m vaultgate.evaluation.calibration --store data/calibration-pilot join --language pt
-uv run python -m vaultgate.evaluation.calibration --store data/calibration-pilot record CODE genuine --service cpp --distance normal --light even --glasses none --captures 5
+uv run python -m vaultgate.evaluation.calibration --store data/calibration-pilot record CODE genuine --service cpp --distance normal --light even --glasses none --captures 5 --language pt
 uv run python -m vaultgate.evaluation.calibration --store data/calibration-pilot analyse
 uv run python -m vaultgate.evaluation.calibration --store data/calibration-pilot erase --all
 ```
@@ -110,9 +110,13 @@ the first command, two with `--light dim`, two with `--light backlit`, one with
 1 m. State the glasses they wear.
 
 ```sh
-uv run python -m vaultgate.evaluation.calibration record CODE genuine --service cpp --distance normal --light even --glasses none --captures 4
-uv run python -m vaultgate.evaluation.calibration record CODE genuine --service cpp --distance normal --light dim --glasses none --captures 2
+uv run python -m vaultgate.evaluation.calibration record CODE genuine --service cpp --distance normal --light even --glasses none --captures 4 --language pt
+uv run python -m vaultgate.evaluation.calibration record CODE genuine --service cpp --distance normal --light dim --glasses none --captures 2 --language pt
 ```
+
+`--language` is the one the turns are shown in, for whoever is at the camera. Use the one the door
+will use (`vaultgate authenticate --language`): the words are the same, and captures made in one
+language do not say how well the other is understood.
 
 The capture starts as soon as the turns are shown. The tool does not say whether a capture would
 be accepted, and none is repeated for looking bad. One that was interrupted or labelled wrongly is
@@ -147,8 +151,8 @@ without a cloud backup.
 | `person-after-photo` | Show the frontal photo, turn your own head, show the photo again |
 
 ```sh
-uv run python -m vaultgate.evaluation.calibration record CODE flat-print --service cpp --distance normal --light even --glasses none --captures 8
-uv run python -m vaultgate.evaluation.calibration record CODE person-after-photo --performer CODE2 --service cpp --distance normal --light even --glasses none --captures 8
+uv run python -m vaultgate.evaluation.calibration record CODE flat-print --service cpp --distance normal --light even --glasses none --captures 8 --language pt
+uv run python -m vaultgate.evaluation.calibration record CODE person-after-photo --performer CODE2 --service cpp --distance normal --light even --glasses none --captures 8 --language pt
 ```
 
 `CODE` is always the person shown. `CODE2` performs the last attack, must have joined too, and

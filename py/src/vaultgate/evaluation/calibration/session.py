@@ -12,7 +12,6 @@ from vaultgate.evaluation.calibration.consent import (
     CAPTURES,
     PHOTOS,
     YES,
-    Language,
     Topic,
     text,
     version,
@@ -28,7 +27,7 @@ from vaultgate.evaluation.calibration.store import (
     Store,
     StoreError,
 )
-from vaultgate.issuing import ChallengeOrder, draw, prompt
+from vaultgate.issuing import ChallengeOrder, Language, draw, prompt
 from vaultgate.policy.config import PolicyConfig
 from vaultgate.v1 import evidence_pb2
 
@@ -40,6 +39,17 @@ _QUESTIONS: dict[Language, str] = {
     "en": "If you agree, type yes in full. Anything else means no: ",
     "pt": "Se você concorda, digite sim por extenso. Qualquer outra resposta significa não: ",
 }
+
+
+_ENTER: dict[Language, str] = {
+    "en": "Capture {n} of {total}. Face the camera and press Enter: ",
+    "pt": "Captura {n} de {total}. Olhe para a câmera e aperte Enter: ",
+}
+
+
+def ready(n: int, total: int, language: Language) -> str:
+    """What to ask before each capture."""
+    return _ENTER[language].format(n=n, total=total)
 
 
 def _now() -> datetime:
@@ -86,6 +96,7 @@ def record(
     *,
     say: Say,
     clock: Clock = _now,
+    language: Language = "en",
 ) -> int:
     """Ask for a challenge as the core does, record it and store what was measured."""
     store.require_consent(label)
@@ -94,7 +105,7 @@ def record(
     limits = policy.liveness
     order = ChallengeOrder(limits.challenge_turns, limits.max_duration_ms, issued_at=clock())
     challenge = draw(order)
-    say(prompt(challenge))
+    say(prompt(challenge, language))
     evidence = client.acquire(STATION, challenge)
     _require_answer(evidence, challenge, setup)
     trace = reduce_evidence(evidence, order.issued_at)

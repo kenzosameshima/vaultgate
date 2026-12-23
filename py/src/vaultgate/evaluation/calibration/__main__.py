@@ -79,6 +79,7 @@ def parser() -> argparse.ArgumentParser:
     record.add_argument("--glasses", choices=get_args(store.Glasses.__value__), required=True)
     record.add_argument("--captures", type=_positive, default=1)
     _service(record)
+    _language(record)
     record.set_defaults(run=_record)
 
     discard = commands.add_parser("discard", help="drop what was measured in a failed capture")
@@ -170,8 +171,8 @@ def _record(args: argparse.Namespace) -> int:
     with closing(connect(args.address)) as client:
         setup = camera_check.setup_of(client, checked.camera, args.service)
         for n in range(1, args.captures + 1):
-            input(f"\nCapture {n} of {args.captures}. Face the camera and press Enter: ")
-            session.record(client, kept, policy, label, setup, say=print)
+            input("\n" + session.ready(n, args.captures, args.language))
+            session.record(client, kept, policy, label, setup, say=print, language=args.language)
     return 0
 
 
