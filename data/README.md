@@ -10,6 +10,7 @@ material that is either large, licensed separately, or biometric:
 | `data/db/`        | SQLite databases: encrypted templates, audit log     | the `vaultgate` CLI     |
 | `data/keys/`      | Local encryption key for the template store          | `uv run tasks.py setup` |
 | `data/cache/`     | Cached embeddings and intermediate evaluation output | evaluation harness      |
+| `data/calibration*/` | Face landmarks and times of consenting participants, under random codes; to be erased within 90 days | `vaultgate.evaluation.calibration` ([protocol](../docs/liveness-calibration.md)) |
 
 Never copy photos of real people into the repository. Enrolment keeps only
 encrypted embeddings, and they live here, outside version control.

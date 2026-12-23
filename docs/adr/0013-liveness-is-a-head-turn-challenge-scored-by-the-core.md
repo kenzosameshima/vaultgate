@@ -48,8 +48,8 @@ but adds state on both sides.
 
 **Consequences.** The check starts uncalibrated and denies, like an uncalibrated
 technique (ADR 0008), until it is measured on consented captures and physical
-attacks. After that level 1 will require it, because it stops prints, the
-cheapest attack.
+attacks, as `docs/liveness-calibration.md` describes. After that level 1 will
+require it, because it stops prints, the cheapest attack.
 
 It opens no higher level, not even once calibrated. It raises the cost of a print,
 not of a screen. Asking for gradual turns stops a hard cut between photos of the
