@@ -37,25 +37,67 @@ pub fn draw(order: &ChallengeOrder) -> Result<LivenessChallenge, getrandom::Erro
     })
 }
 
+/// The languages the instructions exist in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    /// English.
+    En,
+    /// Portuguese.
+    Pt,
+}
+
+struct Words {
+    before: &'static str,
+    left: &'static str,
+    right: &'static str,
+    /// What comes before and after the time allowed, in seconds.
+    time: (&'static str, &'static str),
+    decimal_mark: &'static str,
+}
+
+const ENGLISH: Words = Words {
+    before: "Liveness check: face the camera.\n\
+        Turn your head slowly, in this order, and face the camera again after each turn:",
+    left: "to your own left",
+    right: "to your own right",
+    time: (
+        "You have up to ",
+        " s. Then keep facing the camera until the answer appears.",
+    ),
+    decimal_mark: ".",
+};
+
+const PORTUGUESE: Words = Words {
+    before: "Verificação de vivacidade: olhe para a câmera.\n\
+        Vire a cabeça devagar, nesta ordem, e volte a olhar para a câmera depois de cada giro:",
+    left: "para a sua esquerda",
+    right: "para a sua direita",
+    time: (
+        "Você tem até ",
+        " s. Depois, continue olhando para a câmera até aparecer a resposta.",
+    ),
+    decimal_mark: ",",
+};
+
 /// What to tell the person before the capture starts.
 #[must_use]
-pub fn prompt(challenge: &LivenessChallenge) -> String {
-    let mut lines = vec![
-        "Liveness check: face the camera.".to_owned(),
-        "Turn your head slowly, in this order, and face the camera again after each turn:"
-            .to_owned(),
-    ];
+pub fn prompt(challenge: &LivenessChallenge, language: Language) -> String {
+    let words = match language {
+        Language::En => ENGLISH,
+        Language::Pt => PORTUGUESE,
+    };
+    let mut lines = vec![words.before.to_owned()];
     for (n, turn) in (1..).zip(challenge.turns()) {
         let side = match turn {
-            HeadTurn::Left => "to your own left",
-            HeadTurn::Right => "to your own right",
+            HeadTurn::Left => words.left,
+            HeadTurn::Right => words.right,
             HeadTurn::Unspecified => "?", // never drawn
         };
         lines.push(format!("  {n}. {side}"));
     }
-    lines.push(format!(
-        "You have up to {} s. Then keep facing the camera until the answer appears.",
-        f64::from(challenge.max_duration_ms) / 1000.0
-    ));
+    let seconds = (f64::from(challenge.max_duration_ms) / 1000.0)
+        .to_string()
+        .replace('.', words.decimal_mark);
+    lines.push(format!("{}{seconds}{}", words.time.0, words.time.1));
     lines.join("\n")
 }

@@ -2,7 +2,7 @@
 
     vaultgate init
     vaultgate enrol USER --clearance general [--images DIR] [--samples 3]
-    vaultgate authenticate --station door-1 --level general [--claim USER]
+    vaultgate authenticate --station door-1 --level general [--claim USER] [--language pt]
     vaultgate remove USER [--yes]
     vaultgate unlock --station door-1 (--claim USER | --anonymous)
     vaultgate audit verify
@@ -41,7 +41,7 @@ from vaultgate.audit import AuditLog
 from vaultgate.database import connect
 from vaultgate.errors import VaultError, VaultGateError
 from vaultgate.identifiers import STATION_ID_RE, USER_ID_RE
-from vaultgate.issuing import prompt
+from vaultgate.issuing import LANGUAGES, prompt
 from vaultgate.log import configure_logging
 from vaultgate.model_store import ModelStore, load_manifest
 from vaultgate.pipeline.acquisition import DirectorySource
@@ -148,7 +148,7 @@ def cmd_authenticate(args: argparse.Namespace) -> int:
             station: str, challenge: evidence_pb2.LivenessChallenge | None
         ) -> evidence_pb2.VisionEvidence:
             if challenge is not None:
-                print(prompt(challenge), file=sys.stderr, flush=True)
+                print(prompt(challenge, args.language), file=sys.stderr, flush=True)
             return client.acquire(station, challenge)
 
         access = _controller(args, db, load_policy(args.policy))
@@ -242,6 +242,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=2.0,
         help="vision deadline in seconds; a liveness challenge adds its own duration",
+    )
+    auth.add_argument(
+        "--language",
+        choices=LANGUAGES,
+        default="en",
+        help="language of the liveness instructions",
     )
 
     remove = commands.add_parser("remove", help="erase a user and all their templates")
