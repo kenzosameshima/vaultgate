@@ -87,7 +87,12 @@ def test_the_protocol_from_the_check_to_the_erasure(
     status, shown = run("record", code, "genuine", *service, *CONDITIONS, "--captures", "3")
     assert (status, len(client.asked)) == (0, recorded + 4)
     assert "SIMULATED" in shown
+    assert "Turn your head" in shown
     assert run("discard", "4", "interrupted")[0] == 0
+    options = (*service, *CONDITIONS, "--language", "pt")
+    status, shown = run("record", code, "genuine", *options)
+    assert (status, "Vire a cabeça" in shown, "Turn your head" in shown) == (0, True, False)
+    assert run("discard", "5", "interrupted")[0] == 0
 
     status, shown = run("analyse")
     assert status == 0
@@ -99,7 +104,7 @@ def test_the_protocol_from_the_check_to_the_erasure(
     assert (REPO / "config" / "policy.yaml").read_bytes() == shipped
 
     status, shown = run("erase", code)
-    assert (status, "4 captures" in shown, "photos" in shown) == (0, True, True)
+    assert (status, "5 captures" in shown, "photos" in shown) == (0, True, True)
     assert run("analyse")[0] == 1
     assert run("erase", code)[0] == 1
 

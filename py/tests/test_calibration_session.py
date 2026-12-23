@@ -169,6 +169,15 @@ def test_a_capture_is_asked_for_as_the_core_does_and_stored(tmp_path: Path) -> N
         assert replayed_problem(capture.trace, gate, 1.0) is None
 
 
+def test_the_turns_are_shown_in_the_language_of_the_person(tmp_path: Path) -> None:
+    store = store_at(tmp_path)
+    client = ScriptedClient(genuine)
+    said: list[str] = []
+    what = label(join(store).code)
+    record(client, store, SHIPPED, what, SETUP, say=said.append, clock=lambda: START, language="pt")
+    assert said[0] == prompt(client.asked[0], "pt")
+
+
 def test_no_embedding_reaches_a_file_or_the_screen(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:

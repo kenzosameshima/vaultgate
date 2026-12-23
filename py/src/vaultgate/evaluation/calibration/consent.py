@@ -7,12 +7,13 @@ They are not legal advice.
 
 from typing import Literal
 
+from vaultgate.issuing import Language
+
 VERSION = 1
 # How long captures may be used and kept, counted from the consent.
 RETENTION_DAYS = 90
 
 type Topic = Literal["captures", "photos"]
-type Language = Literal["pt", "en"]
 CAPTURES: Topic = "captures"
 PHOTOS: Topic = "photos"
 
