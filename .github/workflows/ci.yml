@@ -18,6 +18,40 @@ env:
   UV_LOCKED: "1"
 
 jobs:
+  # Decides whether the test jobs run: a pull request that only touches
+  # documentation skips them. The filter is here and not under `on:` because
+  # "ci ok" is a required check, so the workflow must always report it.
+  changes:
+    name: detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - name: Look for changes outside the documentation
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          code=true
+          if [ "$EVENT_NAME" = pull_request ]; then
+            # Without rename detection, a file moved into docs/ still counts.
+            changed() { git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" -- "$@"; }
+            files=$(changed . ':(exclude)docs' ':(exclude,glob)**/*.md' \
+              ':(exclude)LICENSE' ':(exclude)NOTICE')
+            # Documentation that the tests read, or that the Python package needs.
+            files+=$(changed ':(glob)docs/liveness-*.md' py/README.md)
+            if [ -z "$files" ]; then code=false; fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   lint:
     name: lint (pre-commit, clippy)
     runs-on: ubuntu-latest
@@ -43,6 +77,8 @@ jobs:
 
   python:
     name: python (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -68,6 +104,8 @@ jobs:
 
   rust:
     name: rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -89,6 +127,8 @@ jobs:
 
   cpp:
     name: cpp (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     # OpenCV with its DNN module and gRPC take hours to build from scratch; later
     # runs restore them from the vcpkg binary cache, which is saved even when a
@@ -192,7 +232,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [lint, python, rust, cpp, gitleaks, commits]
+    needs: [changes, lint, python, rust, cpp, gitleaks, commits]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
