@@ -12,7 +12,7 @@ vaultgate = { workspace = true }
 dev = [
     "vaultgate",
     "grpcio-tools>=1.86.1",
-    "hypothesis>=6.177.1",
+    "hypothesis>=6.179.0",
     "mypy>=2.5.0",
     "mypy-protobuf>=5.1.0",
     "pre-commit>=4.7.0",
